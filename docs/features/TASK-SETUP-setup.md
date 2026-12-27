@@ -2,7 +2,7 @@
 
 ## Requirement
 
-REQ-040: the repository, its structure and its documentation are in place so later features can be built on a consistent, reproducible base. This covers a minimal Next.js App Router TypeScript skeleton, exact pinned dependencies with an npm lockfile, an environment example with names only, ignore rules, test runner scripts, continuous integration and product documentation. No feature logic.
+REQ-040: Deliver maintainable application source. This task delivers the repository skeleton and documentation, with no feature logic.
 
 ## Use cases
 
@@ -13,19 +13,20 @@ REQ-040: the repository, its structure and its documentation are in place so lat
 
 ## Acceptance criteria
 
-- REQ-040-AC1: The app skeleton installs from the lockfile and passes lint, typecheck, unit tests and build on Node 24.
-- REQ-040-AC2: Dependencies are pinned to exact versions, `.env.example` lists names only, and local environment files are ignored.
-- REQ-040-AC3: Architecture, README, feature note, feature index, changelog, pull request template and CI workflow exist and describe the repository accurately.
+- REQ-040-AC1: Private GitHub repository contains the app source.
+- REQ-040-AC2: App structure and architecture are documented.
+- REQ-040-AC3: No development-only instruction files, private logs or planning records are committed.
 
 ## What was implemented
 
 - Next.js 16 App Router skeleton with a root layout and a public placeholder page showing the product name and tagline.
 - `lib/brand.ts` with the product name and tagline constants used by the layout and page.
 - Strict TypeScript, flat ESLint config using `eslint-config-next`, Vitest config for `tests/unit/`.
+- Dependencies pinned to exact versions with an npm lockfile, so `npm ci` installs the same tree everywhere. The package is private and the lockfile resolves only from the public npm registry. Node 24 is the supported runtime.
 - Scripts: `dev`, `lint`, `typecheck`, `test:unit`, `build`.
-- `.env.example` with variable names only; `.gitignore` extended for TypeScript build info.
-- CI workflow running install, lint, typecheck, unit tests and build on pull requests and pushes to `main`.
-- Pull request template, `README.md`, `docs/architecture.md`, this note, the feature index and `CHANGELOG.md`.
+- `.env.example` with variable names only; `.gitignore` ignores `.env`, `.env.*` (except `.env.example`), build output, logs and local settings.
+- CI workflow running install, lint, typecheck, unit tests and build on pull requests and pushes to `main`, with read-only permissions, no secrets and no persisted checkout credentials.
+- Pull request template, `README.md`, `docs/architecture.md`, this note, the feature index and `CHANGELOG.md`. Documentation describes the structure, the dependency direction and the scripts, and its relative links resolve.
 
 ## Out of scope and known limits
 
@@ -33,6 +34,8 @@ REQ-040: the repository, its structure and its documentation are in place so lat
 - No Convex, Clerk or n8n setup yet; only their environment variable names are listed.
 - No end-to-end, accessibility, Convex or workflow tests yet; their scripts are added with the tooling they need.
 - The placeholder page has no data and no interactive controls.
+- GitHub Actions are referenced by major version tag (`@v4`) rather than by commit SHA.
+- The hosted CI workflow has not run yet; the checks have only been run locally.
 
 ## Tests and evidence
 
@@ -43,9 +46,21 @@ Commands:
 - `npm run test:unit`
 - `npm run build`
 
-Results are recorded by the checks run on the commit. Unit tests cover the brand constants and the repository configuration (exact version pins, required scripts, names-only `.env.example`, ignore rules).
+Results are recorded by the checks run on the commit. Unit test files in `tests/unit/`:
+
+- `brand.test.ts`: the product name and tagline constants.
+- `repo-config.test.ts`: `package.json` is private, every dependency is an exact version, the required scripts exist, `.env.example` lists the expected names with no values, and `.gitignore` ignores local environment files while keeping the example.
+- `repo-boundary.test.ts`: repository checks over tracked files only, so ignored local files cannot affect the result. It covers:
+  - Skeleton source files exist and are non-empty.
+  - The package is private, the lockfile matches `package.json`, direct dependencies resolve to their exact pins and every resolved package comes from the public npm registry.
+  - Node 24 and strict TypeScript are configured, and unit test discovery is limited to `tests/unit/`.
+  - CI shape: installs from the lockfile before the checks, runs every check script, uses no secrets, privileged triggers or ignored failures, does not persist checkout credentials, and pins actions by version tag or commit SHA.
+  - Documentation: architecture sections and folders, working relative links, README links and script list, feature index, changelog entry, matching section order in this note, the index and the pull request template, and the acceptance criteria lines in this note.
+  - Environment and ignore rules: `.env.example` has names only with no browser-exposed secrets or owner, role or trusted-flag inputs, only `.env.example` is tracked among environment files, and the ignore rules for `.env`, `.env.*`, `!.env.example`, build output, logs and local settings are present.
+  - No tracked log files or local settings file, and no secret-shaped values in any tracked text file other than `package-lock.json`.
 
 ## Follow-ups
 
 - Add Convex, Clerk and n8n setup and the matching test scripts in later tasks.
 - Add local setup details to the README once those pieces exist.
+- Consider pinning GitHub Actions to commit SHAs once the hosted workflow is running.
