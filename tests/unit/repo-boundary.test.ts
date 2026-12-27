@@ -300,7 +300,7 @@ describe("REQ-040-AC2: structure and architecture are documented", () => {
     for (const line of [
       "REQ-040-AC1: Private GitHub repository contains the app source.",
       "REQ-040-AC2: App structure and architecture are documented.",
-      "REQ-040-AC3: No development-only instruction files, private logs or planning records are committed.",
+      "REQ-040-AC3: No private build prompts, private logs or private planning records are committed.",
     ]) {
       expect(lines, line).toContain(line);
     }

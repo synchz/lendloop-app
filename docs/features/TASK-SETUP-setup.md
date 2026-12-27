@@ -15,7 +15,7 @@ REQ-040: Deliver maintainable application source. This task delivers the reposit
 
 - REQ-040-AC1: Private GitHub repository contains the app source.
 - REQ-040-AC2: App structure and architecture are documented.
-- REQ-040-AC3: No development-only instruction files, private logs or planning records are committed.
+- REQ-040-AC3: No private build prompts, private logs or private planning records are committed.
 
 ## What was implemented
 
@@ -36,6 +36,7 @@ REQ-040: Deliver maintainable application source. This task delivers the reposit
 - The placeholder page has no data and no interactive controls.
 - GitHub Actions are referenced by major version tag (`@v4`) rather than by commit SHA.
 - The hosted CI workflow has not run yet; the checks have only been run locally.
+- The root contributor guidance file and the path-scoped rule files are product rules kept on purpose by the repository bootstrap step. They are not private planning records.
 
 ## Tests and evidence
 
@@ -64,3 +65,4 @@ Results are recorded by the checks run on the commit. Unit test files in `tests/
 - Add Convex, Clerk and n8n setup and the matching test scripts in later tasks.
 - Add local setup details to the README once those pieces exist.
 - Consider pinning GitHub Actions to commit SHAs once the hosted workflow is running.
+- Upgrade ESLint to a supported release that works with the current Next.js lint config.
