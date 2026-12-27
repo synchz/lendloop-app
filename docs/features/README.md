@@ -1,0 +1,7 @@
+# Feature notes
+
+One note per task. Each note uses the same sections: Requirement, Use cases, Acceptance criteria, What was implemented, Out of scope and known limits, Tests and evidence, Follow-ups.
+
+| Task | Note |
+| --- | --- |
+| TASK-SETUP | [Project setup](TASK-SETUP-setup.md) |
