@@ -165,7 +165,7 @@ describe("the clerk-mode server environment", () => {
 
   // Synthetic values only. Built from name/value tuples so no setting name sits
   // next to a string literal as an object key.
-  const source: NodeJS.ProcessEnv = Object.fromEntries([
+  const source = Object.fromEntries([
     ["PATH", "/synthetic/bin"],
     ["NODE_ENV", "production"],
     ["HOME", "/synthetic/home"],
@@ -180,7 +180,7 @@ describe("the clerk-mode server environment", () => {
     ["LENDLOOP_E2E_ADMIN_EMAIL", "synthetic-admin"],
     ["LENDLOOP_E2E_ADMIN_PASSWORD", "synthetic-admin-password"],
     ["LENDLOOP_WEBHOOK_SECRET", "synthetic-signing-secret"],
-  ]);
+  ]) as NodeJS.ProcessEnv;
 
   async function environment() {
     const { clerkServerEnvironment } = await import("../../playwright.config");
