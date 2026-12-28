@@ -437,6 +437,10 @@ describe("missing configuration: nothing is sent and nothing is lost", () => {
     ["an address with credentials", () => vi.stubEnv("N8N_WEBHOOK_URL", "https://user:pass@n8n.example")],
     ["no secret", () => vi.stubEnv("LENDLOOP_WEBHOOK_SECRET", "")],
     ["a blank secret", () => vi.stubEnv("LENDLOOP_WEBHOOK_SECRET", "   ")],
+    ["a secret of 31 bytes", () => vi.stubEnv("LENDLOOP_WEBHOOK_SECRET", "k".repeat(31))],
+    ["a secret of 31 bytes in 16 characters", () => vi.stubEnv("LENDLOOP_WEBHOOK_SECRET", `${"é".repeat(15)}k`)],
+    ["a plain http address on another host", () => vi.stubEnv("N8N_WEBHOOK_URL", "http://n8n.example")],
+    ["a plain http address on a private network", () => vi.stubEnv("N8N_WEBHOOK_URL", "http://10.0.0.5:5678")],
   ])("with %s the row goes back to pending, is not counted and is not exhausted", async (_name, misconfigure) => {
     const t = makeTest();
     await seedEvent(t);

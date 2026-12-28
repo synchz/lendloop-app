@@ -56,7 +56,11 @@ import type schema from "./schema";
  *   the event) and the workflow failure reports themselves (event id, class, code,
  *   workflow, execution and correlation ids, time, and the event's type and status
  *   when the event is known). Each of the two lists reads at most ADMIN_LIST_LIMIT
- *   rows, newest first, and says whether it was cut short. It returns no payload,
+ *   rows, newest first, and says whether it was cut short. Exhausted events are
+ *   ordered by when they were exhausted (updatedAt, which an exhausted row never
+ *   changes again); reports are ordered by when they were received. Events that
+ *   wait with DELIVERY_NOT_CONFIGURED are still pending, so they are not listed
+ *   here; they can be seen only in the Convex dashboard. It returns no payload,
  *   recipient, lease, provider reference or secret, and it changes nothing.
  *   Replaying an exhausted event is not an admin power (Decision 0004); recovery is
  *   a follow-up that needs an owner decision.
@@ -273,7 +277,8 @@ export const listDeliveryFailures = queryGeneric({
 
     const exhaustedEvents = await c.db
       .query("notificationOutbox")
-      .withIndex("by_status_nextAttemptAt", (q) => q.eq("status", "exhausted"))
+      // An exhausted row is terminal, so its updatedAt is the time it was exhausted.
+      .withIndex("by_status_updatedAt", (q) => q.eq("status", "exhausted"))
       .order("desc")
       .take(ADMIN_LIST_LIMIT + 1);
     const exhaustedPage = bounded(exhaustedEvents);

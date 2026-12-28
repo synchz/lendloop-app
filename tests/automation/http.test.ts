@@ -158,6 +158,8 @@ describe("REQ-025-AC4: with no secret configured no request is served", () => {
     ["unset", undefined],
     ["empty", ""],
     ["spaces", "   "],
+    ["31 bytes, one short of the minimum", "k".repeat(31)],
+    ["31 bytes in 16 characters", `${"é".repeat(15)}k`],
   ])("answers 503 AUTOMATION_NOT_CONFIGURED when the secret is %s, on every route", async (_name, value) => {
     vi.stubEnv("LENDLOOP_WEBHOOK_SECRET", value);
     const t = makeTest();

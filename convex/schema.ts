@@ -97,7 +97,9 @@ export default defineSchema({
     .index("by_dedupeKey", ["dedupeKey"])
     .index("by_status_nextAttemptAt", ["status", "nextAttemptAt"])
     .index("by_eventId", ["eventId"])
-    .index("by_status_leaseExpiresAt", ["status", "leaseExpiresAt"]),
+    .index("by_status_leaseExpiresAt", ["status", "leaseExpiresAt"])
+    // Lists exhausted events by the time they were exhausted (admin failure list).
+    .index("by_status_updatedAt", ["status", "updatedAt"]),
 
   // Durable receipt of every write-back the signed endpoints accepted
   // (docs/automation-contract.md). One row per (operation, idempotencyKey):

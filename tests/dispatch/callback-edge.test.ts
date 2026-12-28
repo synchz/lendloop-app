@@ -10,6 +10,7 @@ import {
   NOON_SECONDS,
   SECRET,
   claim,
+  complete,
   dispatch,
   eventIdOf,
   eventWritebackBody,
@@ -48,6 +49,8 @@ async function answer(response: Promise<Response>) {
 }
 
 const refusal = (status: number, code: string) => ({ status, body: { ok: false, code } });
+
+const noLease = (row: { leaseOwner?: string; leaseToken?: string; leaseExpiresAt?: number }) => [row.leaseOwner, row.leaseToken, row.leaseExpiresAt];
 
 async function deliveringRow(t: T, attemptCount = 1) {
   return seedEvent(t, { status: "delivering", attemptCount, leaseToken: "held-by-worker", leaseExpiresAt: NOON + 60_000 });
@@ -233,6 +236,71 @@ describe("REQ-033-AC1/AC4: the callback and a worker in flight", () => {
     await deliveringRow(t);
     await postSigned(t, PATH, eventWritebackBody(eventIdOf(1), { outcome: "exhausted", errorCode: "WORKFLOW_GAVE_UP", providerRef: undefined }));
     expect(await outboxRow(t)).toMatchObject({ status: "exhausted", lastErrorCode: "WORKFLOW_GAVE_UP" });
+  });
+});
+
+/*
+ * Pins the behaviour Decision 0014 keeps for now: the callback body has no lease
+ * token or attempt number, so it is not bound to a delivery attempt. A late,
+ * different failed or exhausted callback about attempt 1 acts on attempt 2 while it
+ * is in flight, and the worker of attempt 2 is fenced out. Binding the callback to
+ * an attempt needs a contract change and is an open owner decision (TASK-QUALITY).
+ * If that decision is made, these two tests are the ones to change.
+ */
+describe("the callback is not bound to a delivery attempt (Decision 0014, open owner decision)", () => {
+  async function secondAttemptInFlight(t: T) {
+    await seedEvent(t);
+    await claim(t);
+    // A first failed callback (key K1) ends attempt 1 and schedules attempt 2.
+    await postSigned(t, PATH, eventWritebackBody(eventIdOf(1), { idempotencyKey: "cb-k1", outcome: "failed", errorCode: "HTTP_503", providerRef: undefined }));
+    setNow((await outboxRow(t)).nextAttemptAt);
+    const worker = (await claim(t)).events[0];
+    expect(worker).toMatchObject({ eventId: eventIdOf(1), attemptCount: 2 });
+    expect(await outboxRow(t)).toMatchObject({ status: "delivering", attemptCount: 2, leaseToken: worker.leaseToken });
+    return worker;
+  }
+
+  it("a late, different failed callback ends the attempt in flight and fences its worker out", async () => {
+    const t = makeTest();
+    const worker = await secondAttemptInFlight(t);
+
+    // A different command (key K2) about attempt 1 arrives while attempt 2 is delivering.
+    expect(
+      await answer(postSigned(t, PATH, eventWritebackBody(eventIdOf(1), { idempotencyKey: "cb-k2", outcome: "failed", errorCode: "HTTP_502", providerRef: undefined }))),
+    ).toEqual(ACCEPTED);
+    const row = await outboxRow(t);
+    expect(row).toMatchObject({ status: "pending", attemptCount: 2, lastErrorCode: "HTTP_502" });
+    expect(noLease(row)).toEqual([undefined, undefined, undefined]);
+    expect(row.nextAttemptAt - row.updatedAt).toBe(backoffMs(2, eventIdOf(1)));
+
+    // Attempt 2's worker reports that n8n answered 2xx. The lease is gone, so it is ignored.
+    expect(await complete(t, worker.outboxId, worker.leaseToken, { kind: "sent" })).toBe("ignored");
+    expect(await outboxRow(t)).toMatchObject({ status: "pending", attemptCount: 2, lastErrorCode: "HTTP_502" });
+  });
+
+  it("a late, different exhausted callback exhausts the event while attempt 2 is in flight", async () => {
+    const t = makeTest();
+    const worker = await secondAttemptInFlight(t);
+
+    expect(
+      await answer(postSigned(t, PATH, eventWritebackBody(eventIdOf(1), { idempotencyKey: "cb-k2", outcome: "exhausted", errorCode: "HTTP_410", providerRef: undefined }))),
+    ).toEqual(ACCEPTED);
+    const row = await outboxRow(t);
+    expect(row).toMatchObject({ status: "exhausted", attemptCount: 2, lastErrorCode: "HTTP_410" });
+    expect(noLease(row)).toEqual([undefined, undefined, undefined]);
+
+    expect(await complete(t, worker.outboxId, worker.leaseToken, { kind: "sent" })).toBe("ignored");
+    expect(await outboxRow(t)).toMatchObject({ status: "exhausted", attemptCount: 2, lastErrorCode: "HTTP_410" });
+  });
+
+  it("the same late callback replayed with the same key changes nothing further", async () => {
+    const t = makeTest();
+    await secondAttemptInFlight(t);
+    const body = eventWritebackBody(eventIdOf(1), { idempotencyKey: "cb-k2", outcome: "exhausted", errorCode: "HTTP_410", providerRef: undefined });
+    await postSigned(t, PATH, body);
+    const before = await snapshot(t);
+    expect(await answer(postSigned(t, PATH, body))).toEqual(ACCEPTED);
+    expect(await snapshot(t)).toEqual(before);
   });
 });
 

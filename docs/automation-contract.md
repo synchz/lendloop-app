@@ -166,7 +166,7 @@ A request is refused at the first check that fails, before any side effect, with
 
 | Order | Check | Code (HTTP) |
 | --- | --- | --- |
-| 1 | secret configured | `AUTOMATION_NOT_CONFIGURED` (503) |
+| 1 | secret configured: set, not blank and at least 32 bytes in UTF-8 (a shorter secret counts as not configured, and nothing is signed with it) | `AUTOMATION_NOT_CONFIGURED` (503) |
 | 2 | media type | `UNSUPPORTED_MEDIA_TYPE` (415) |
 | 3 | body at most 16384 bytes | `PAYLOAD_TOO_LARGE` (413) |
 | 4 | header formats and signature version | `INVALID_HEADERS` or `UNSUPPORTED_VERSION` (400) |
@@ -190,7 +190,7 @@ Exactly four inbound routes, all `POST`. No `GET` route carries a signed body an
 | `POST /api/automation/v1/events/writeback` | n8n reports the delivery outcome of one outbox event. |
 | `POST /api/automation/v1/failures` | n8n's error workflow reports a failure. |
 
-The outbound request, Convex to n8n, is `POST /webhook/lendloop/v1/events` on the address in `N8N_WEBHOOK_URL`, signed the same way with `signAutomationRequest` (`convex/lib/signatures.ts`). Its body is the event payload above. How it is sent, retried and answered is in [Delivery](#delivery). Responses are not signed; they travel over TLS and carry no data beyond the outcome.
+The outbound request, Convex to n8n, is `POST /webhook/lendloop/v1/events` on the address in `N8N_WEBHOOK_URL`, signed the same way with `signAutomationRequest` (`convex/lib/signatures.ts`). Its body is the event payload above. How it is sent, retried and answered is in [Delivery](#delivery). Responses are not signed and carry no data beyond the outcome. Traffic should travel over TLS: `N8N_WEBHOOK_URL` must be an `https` address, and `http` is accepted for loopback hosts only (`localhost`, `127.0.0.0/8`, `[::1]`), so a local n8n on the same machine still works. Any other `http` address is treated as not configured and nothing is sent to it.
 
 Every body has `schemaVersion: 1` and an `eventId`. Every body is an allowlist: an unlisted key is refused, never dropped. Nothing in any body is an owner, role, trusted flag, availability or overdue status.
 
@@ -240,7 +240,7 @@ The same key under another operation is a separate command. The state rules in t
 
 This version (TASK-CONTRACT) is the foundation: transport, signing, canonical JSON, schemas, receipts and conflict rules for all four paths. The domain behaviour that plugs into `convex/automation.ts` without changing that foundation:
 
-- **TASK-DISPATCH** (done, see [Delivery](#delivery)): the dispatcher that posts outbox events to n8n with `signAutomationRequest`, leases, attempts and retry timing, and the real `events/writeback` effect (moving the outbox row to `sent`, `exhausted` or back to a retry), with an admin view of what was given up on. Not done there: the n8n workflows, a manual replay of an exhausted event, and any live run against n8n.
+- **TASK-DISPATCH** (done, see [Delivery](#delivery)): the dispatcher that posts outbox events to n8n with `signAutomationRequest`, leases, attempts and retry timing, and the real `events/writeback` effect (moving the outbox row to `sent`, `exhausted` or back to a retry), with an admin view of what was given up on. Not done there: the n8n workflows, a manual replay of an exhausted event, and any live run against n8n (a live run against a local stand-in receiver was done, see [Not in this version](#not-in-this-version)).
 - **TASK-OVERDUE**: the overdue selection behind `overdue/query` (today an empty page), the 09:00 UTC cron, and the retry policy for a reminder that failed (today any second reminder for the same loan and day is a conflict).
 - **n8n workflow tasks**: the exported workflows. Before they are built, the n8n Code node must be shown to run the same canonical JSON, SHA-256 and HMAC against `golden-vectors.json`. That check, and the check that exports hold credential references only, are not done here.
 
@@ -271,7 +271,7 @@ Convex sends outbox events to n8n; n8n reports back. The rules are in `convex/do
 `automation:dispatchPending` is the only function that calls out. It claims a batch, then handles each claimed event in turn and reports each result as soon as it is known:
 
 1. **Untrusted row.** The stored payload is checked with `validateEventPayload`, and must be the event the row says it is (same event id and type). A missing or invalid payload is never sent: the row is exhausted with `PAYLOAD_INVALID`.
-2. **Configuration.** The address is `N8N_WEBHOOK_URL` (a name only in `.env.example`): the address of the n8n host, `http` or `https`, with no credentials, query or fragment, and either no path or exactly `/webhook/lendloop/v1/events`. The secret is `LENDLOOP_WEBHOOK_SECRET`. If either is missing or unusable **nothing is sent** and the row is released: back to `pending` with the attempt not counted, `lastErrorCode` `DELIVERY_NOT_CONFIGURED` and the next attempt in 5 minutes. This was chosen over a permanent failure so that a missing setting never exhausts an event; it stays visible as a `pending` row carrying that code, and is sent once the setting is fixed.
+2. **Configuration.** The address is `N8N_WEBHOOK_URL` (a name only in `.env.example`): the address of the n8n host, `https` (or `http` for a loopback host only: `localhost`, `127.0.0.0/8`, `[::1]`), with no credentials, query or fragment, and either no path or exactly `/webhook/lendloop/v1/events`. The secret is `LENDLOOP_WEBHOOK_SECRET`, at least 32 bytes in UTF-8. If either is missing or unusable (including `http` on any other host, or a shorter secret) **nothing is sent** and the row is released: back to `pending` with the attempt not counted, `lastErrorCode` `DELIVERY_NOT_CONFIGURED` and the next attempt in 5 minutes. This was chosen over a permanent failure so that a missing setting never exhausts an event; it is sent once the setting is fixed. Such a row stays `pending` and is **not** listed by `admin:listDeliveryFailures` (which lists exhausted events and failure reports); it can be seen only in the Convex dashboard.
 3. **Request.** `POST <origin>/webhook/lendloop/v1/events`, signed with `signAutomationRequest`. The body is the validated stored payload as canonical JSON, byte for byte the same on every attempt; only the timestamp and signature change. Headers are the four contract headers. The request has a **10 second** timeout, and redirects are not followed.
 4. **Result.** The response status decides; the body is never read, stored or logged.
 
@@ -312,18 +312,20 @@ A timeout does not mean the event was not delivered: n8n may have processed it. 
 | `exhausted` | Row becomes `exhausted` with the reported code; lease cleared. |
 | `failed` | The code is recorded. A `delivering` row counts as one failed attempt: back to `pending` with the backoff, or `exhausted` if it was the fifth. A `pending` row has no attempt in flight, so only the code is recorded. |
 
+**The callback is not bound to a delivery attempt.** The body has no lease token or attempt number, so a late, different `failed` or `exhausted` callback about an earlier attempt acts on a later attempt that is in flight: the row goes back to `pending` (or is exhausted) and the worker of the later attempt is fenced out, so its `sent` result is ignored. This is pinned by a test (`tests/dispatch/callback-edge.test.ts`). The caller must hold the signing secret, so the risk is to data integrity and reliability only. Binding the callback to an attempt (an attempt number or delivery id in the body) changes the contract shape and is an **open owner decision**, carried to TASK-QUALITY (Decision 0014).
+
 Every successful callback answers `{ "ok": true, "outcome": "accepted" }`. Since the dispatcher marks a row `sent` as soon as n8n accepts the request (HTTP 2xx), a workflow that fails **after** accepting an event reports it to `POST /api/automation/v1/failures`, which records the failure against the event id without moving the row. A `failed` callback is for a delivery that n8n learns has failed while the row is still open.
 
 ### Failures are visible
 
 - `automationFailures` rows (the error workflow's reports) carry the event id, failure class, stable code, workflow, execution and correlation ids and a time. They hold no secret and no payload.
 - Exhausted outbox rows hold the safe code, the attempt count and the times.
-- `admin:listDeliveryFailures` (admin only, read only) returns both: exhausted events (event id, event type, attempt count, failure code, failure class, created and exhausted times, correlation ids) and workflow failure reports (event id, event type and status when known, class, code, workflow, execution and correlation ids, time). Each list is newest first and bounded to 200 rows, with a `truncated` flag. It returns no payload, recipient, lease token, provider reference or secret. An anonymous caller is `UNAUTHENTICATED` and a signed-in non-admin is `FORBIDDEN`.
+- `admin:listDeliveryFailures` (admin only, read only) returns both: exhausted events (event id, event type, attempt count, failure code, failure class, created and exhausted times, correlation ids) and workflow failure reports (event id, event type and status when known, class, code, workflow, execution and correlation ids, time). Each list is newest first and bounded to 200 rows, with a `truncated` flag; exhausted events are ordered by when they were exhausted (index `by_status_updatedAt`; an exhausted row is never changed again, so `updatedAt` is that time) and reports by when they were received. Events waiting with `DELIVERY_NOT_CONFIGURED` are still `pending`, so they are not listed (Convex dashboard only). It returns no payload, recipient, lease token, provider reference or secret. An anonymous caller is `UNAUTHENTICATED` and a signed-in non-admin is `FORBIDDEN`.
 - **Recovery** of an exhausted event (replaying it under its original event id and idempotency key) is not built. The admin powers are fixed by Decision 0004, so a replay needs an owner decision first. Until then an exhausted row is inspectable but not recoverable.
 
 ## Not in this version
 
-- The n8n workflows, and any live delivery to n8n. The dispatcher has only been exercised against a mocked `fetch`.
+- The n8n workflows, and any live delivery to n8n. The dispatcher was checked by automated tests against a mocked `fetch` and in a live local Convex run against a local stand-in receiver (not n8n) that verified the signature independently: a delivery, a 503 retry that then succeeded, a permanent 400 exhausted at attempt 1, and the admin failure list. Lease recovery, exhaustion after five attempts and the signed callback are covered by automated tests only; they have not been run live.
 - A manual replay of an exhausted event.
 - Overdue reminder events, the overdue selection and the cron that creates them.
 - Any user-facing notification text.

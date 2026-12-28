@@ -247,3 +247,47 @@ describe("the webhook address", () => {
     expect(resolveWebhookUrl(raw)).toBeNull();
   });
 });
+
+// Decision 0014: https everywhere, and http only for the local machine.
+describe("the webhook address: http is for loopback only", () => {
+  it.each([
+    ["http://localhost", "http://localhost/webhook/lendloop/v1/events"],
+    ["http://localhost:5678", "http://localhost:5678/webhook/lendloop/v1/events"],
+    ["http://LOCALHOST:5678/", "http://localhost:5678/webhook/lendloop/v1/events"],
+    ["http://127.0.0.1:5678", "http://127.0.0.1:5678/webhook/lendloop/v1/events"],
+    ["http://127.1.2.3:5678", "http://127.1.2.3:5678/webhook/lendloop/v1/events"],
+    ["http://127.255.255.255", "http://127.255.255.255/webhook/lendloop/v1/events"],
+    ["http://[::1]:5678", "http://[::1]:5678/webhook/lendloop/v1/events"],
+    ["http://[::1]", "http://[::1]/webhook/lendloop/v1/events"],
+    ["https://localhost:5678", "https://localhost:5678/webhook/lendloop/v1/events"],
+    ["https://n8n.example", "https://n8n.example/webhook/lendloop/v1/events"],
+    ["https://10.0.0.5:5678", "https://10.0.0.5:5678/webhook/lendloop/v1/events"],
+  ])("accepts %s", (raw, expected) => {
+    expect(resolveWebhookUrl(raw)).toBe(expected);
+  });
+
+  it.each([
+    "http://n8n.example",
+    "http://n8n.example:5678/webhook/lendloop/v1/events",
+    "http://10.0.0.5",
+    "http://10.0.0.5:5678",
+    "http://192.168.1.10:5678",
+    "http://172.16.0.1",
+    "http://0.0.0.0:5678",
+    "http://126.255.255.255",
+    "http://128.0.0.1",
+    "http://127.0.0.1.example",
+    "http://127.0.0.1.n8n.example:5678",
+    "http://localhost.example",
+    "http://notlocalhost",
+    "http://n8n.localhost.example",
+    "http://[::2]",
+    "http://[2001:db8::1]:5678",
+    "http://[::ffff:10.0.0.5]",
+    "http://127.0.0.1@n8n.example",
+    "http://localhost@n8n.example",
+    "HTTP://N8N.EXAMPLE",
+  ])("treats %s as not configured", (raw) => {
+    expect(resolveWebhookUrl(raw)).toBeNull();
+  });
+});

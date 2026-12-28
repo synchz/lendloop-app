@@ -126,6 +126,8 @@ export type OutboxSeed = {
   status?: "pending" | "delivering" | "sent" | "exhausted";
   attemptCount?: number;
   nextAttemptAt?: number;
+  // When the row last changed; for an exhausted row, when it was exhausted.
+  updatedAt?: number;
   leaseToken?: string;
   leaseExpiresAt?: number;
   lastErrorCode?: string;
@@ -176,7 +178,7 @@ export async function seedEvent(t: ReturnType<typeof makeTest>, seed: OutboxSeed
     ...(seed.lastErrorCode === undefined ? {} : { lastErrorCode: seed.lastErrorCode }),
     ...(seed.providerRef === undefined ? {} : { providerRef: seed.providerRef }),
     createdAt: NOON,
-    updatedAt: NOON,
+    updatedAt: seed.updatedAt ?? NOON,
   };
   return t.run(async (ctx) => ctx.db.insert("notificationOutbox", doc as never));
 }

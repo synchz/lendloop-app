@@ -166,12 +166,26 @@ export function planAfterFailure(input: {
   return { status: "pending", nextAttemptAt: input.now + wait, lastErrorCode };
 }
 
+const OCTET = "(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])";
+const IPV4_LOOPBACK = new RegExp(`^127\\.${OCTET}\\.${OCTET}\\.${OCTET}$`);
+
+/*
+ * Whether a parsed host name is the local machine: localhost, anything in
+ * 127.0.0.0/8, or the IPv6 loopback [::1]. The URL parser has already lower cased
+ * the name and written an IPv4 address in dotted form, so a host such as
+ * "127.0.0.1.example" or "10.0.0.5" does not match.
+ */
+function isLoopbackHost(hostname: string): boolean {
+  return hostname === "localhost" || hostname === "[::1]" || IPV4_LOOPBACK.test(hostname);
+}
+
 /*
  * The address events are posted to, from the configured value (N8N_WEBHOOK_URL).
- * The value is the address of the n8n host: http or https, no credentials, query
- * or fragment, and either no path or exactly the event path. The request always
- * goes to <origin>/webhook/lendloop/v1/events, the path the signature covers.
- * Anything else is "not configured" (null).
+ * The value is the address of the n8n host: https, or http for a loopback host
+ * only (localhost, 127.0.0.0/8, [::1]); no credentials, query or fragment, and
+ * either no path or exactly the event path. The request always goes to
+ * <origin>/webhook/lendloop/v1/events, the path the signature covers.
+ * Anything else, including http on any other host, is "not configured" (null).
  */
 export function resolveWebhookUrl(raw: string | null | undefined): string | null {
   if (typeof raw !== "string" || raw.trim() === "") return null;
@@ -181,7 +195,11 @@ export function resolveWebhookUrl(raw: string | null | undefined): string | null
   } catch {
     return null;
   }
-  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  if (url.protocol === "http:") {
+    if (!isLoopbackHost(url.hostname)) return null;
+  } else if (url.protocol !== "https:") {
+    return null;
+  }
   if (url.username !== "" || url.password !== "" || url.search !== "" || url.hash !== "") return null;
   const path = url.pathname.replace(/\/+$/, "");
   if (path !== "" && path !== AUTOMATION_PATHS.n8nEvents) return null;

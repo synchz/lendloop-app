@@ -35,23 +35,23 @@ This task builds the delivery side of the contract in [automation contract](../a
 - REQ-033-AC3: Conflicting reuse of a key is rejected.
 - REQ-033-AC4: Retry after timeout is safe.
 
-What this task covers, honestly. "Tested" means a test was written for it; none has been run by the author (see [Tests and evidence](#tests-and-evidence)).
+What this task covers, honestly. Lint, typecheck, unit, Convex and integration tests and the build passed (see [Tests and evidence](#tests-and-evidence)). Acceptance is staged (Decision 0013): the deferred parts below are registered, not claimed as run.
 
 | Criterion | In this task | Still open elsewhere |
 | --- | --- | --- |
 | REQ-030-AC1 | Unchanged: the outbox rows were already written in the same transaction as each transition (TASK-OUTBOX, TASK-BORROW). This task reads them, claims them durably and records every delivery step on the row. | None known. |
-| REQ-030-AC2 | `automation:dispatchPending` validates the stored payload, signs it with `signAutomationRequest` and `LENDLOOP_WEBHOOK_SECRET`, and posts the allowlisted event to `<N8N_WEBHOOK_URL origin>/webhook/lendloop/v1/events`. Tested against a mocked `fetch` and checked with the contract verifier and an independent HMAC. | **Deferred, live:** a real signed round trip to a running n8n. The workflow that receives the event is a separate task. |
+| REQ-030-AC2 | `automation:dispatchPending` validates the stored payload, signs it with `signAutomationRequest` and `LENDLOOP_WEBHOOK_SECRET`, and posts the allowlisted event to `<N8N_WEBHOOK_URL origin>/webhook/lendloop/v1/events`. Tested against a mocked `fetch` and checked with the contract verifier and an independent HMAC; also run live on local Convex against a local stand-in receiver that verified the signature itself (not n8n). | **Deferred, live (DEF-016):** a real signed round trip to a running n8n. The workflow that receives the event is a separate task. |
 | REQ-030-AC5 | 5 attempts, backoff 30 s, 2 min, 10 min, 30 min with deterministic jitter, `Retry-After` honoured up to 60 minutes, retryable classes fixed. Tested with a fixed clock. | None known. |
-| REQ-030-AC6 | Exhausted rows keep a safe failure code and attempt count, listed by `admin:listDeliveryFailures` together with the failure reports. | The n8n error workflow that sends the reports is a workflow task (**deferred, manual**). |
-| REQ-032-AC1 | The durable failure recorder is `POST /api/automation/v1/failures` into `automationFailures` plus the exhausted outbox rows. | The dedicated n8n error workflow itself (**deferred**). |
+| REQ-030-AC6 | Exhausted rows keep a safe failure code and attempt count, listed by `admin:listDeliveryFailures` together with the failure reports. | The n8n error workflow that sends the reports is a workflow task (**deferred, manual**, DEF-017). |
+| REQ-032-AC1 | The durable failure recorder is `POST /api/automation/v1/failures` into `automationFailures` plus the exhausted outbox rows. | **Deferred to the workflows task (DEF-017):** the dedicated n8n error workflow that calls the recorder. Only the recorder is closed here. |
 | REQ-032-AC2 | A failure record holds event id, workflow id, execution id, correlation id, failure class, stable code and time; an exhausted row holds event id, count, code and time. No secret, payload or contact data. The admin list joins them by event id. | None known. |
 | REQ-032-AC3 | Classification table in [automation contract](../automation-contract.md#retry-policy); unknown classes are permanent. | None known. |
-| REQ-032-AC4 | **Inspectable only.** An admin can see every exhausted event (bounded to 200). | **Not recoverable yet:** no replay is built, because the admin powers are fixed by Decision 0004. Follow-up needs an owner decision. This criterion is not closed. |
+| REQ-032-AC4 | **Inspection is met.** An admin can see exhausted events, newest exhausted first (bounded to 200). | **Recovery is deferred (Decision 0013, DEF-019, TASK-QUALITY):** no replay is built, because the admin powers are fixed by Decision 0004 and a replay power needs an owner decision. Until then an operator can recover an exhausted event only through the Convex dashboard, which is not a product path. |
 | REQ-032-AC5 | Every failure ends in a retry, an exhausted row, a released row with a visible code, or a stored failure report. A report for an unknown event is still stored. | None known. |
 | REQ-033-AC1 | Receipts stay unique per operation and key; the outbox stays unique per dedupe key; the claim, completion and callback are fenced by status and token. | None known. |
 | REQ-033-AC2 | A repeated identical callback answers the stored outcome and changes nothing. | None known. |
 | REQ-033-AC3 | Same key with another body is `IDEMPOTENCY_KEY_REUSED`; a distinct command that disagrees with a finished event is `CALLBACK_STATE_CONFLICT`. | None known. |
-| REQ-033-AC4 | A timeout keeps the event id, key and body, creates no second row, and a mock n8n that de-duplicates on the key records one delivery. A receipt from before this task cannot satisfy a command without its effect. | **Deferred, live:** that the real workflow de-duplicates on the key. |
+| REQ-033-AC4 | A timeout keeps the event id, key and body, creates no second row, and a mock n8n that de-duplicates on the key records one delivery. A receipt from before this task cannot satisfy a command without its effect. | **Deferred, live (DEF-016):** that the real workflow de-duplicates on the key. |
 
 ## What was implemented
 
@@ -69,13 +69,17 @@ The limits (batch 10, lease 120 s, 5 attempts, request timeout 10 s, `Retry-Afte
 
 `dispatchPending` claims a batch, validates each stored payload with `validateEventPayload` (and checks it is the event the row says it is), signs it, posts it with a 10 second timeout and no redirects, classifies the status and reports each result at once. It schedules the next batch when more is due after a full one. Only the status code and an optional `Retry-After` are read from the answer: the body, headers and exception text are never stored or logged.
 
-**Missing configuration** (choice made here): if `N8N_WEBHOOK_URL` or `LENDLOOP_WEBHOOK_SECRET` is unset, blank or unusable, nothing is sent, and the claimed rows go back to `pending` with the attempt not counted, `lastErrorCode` `DELIVERY_NOT_CONFIGURED` and the next attempt in 5 minutes. A permanent failure was rejected so that a missing setting can never exhaust an event.
+**Missing configuration** (choice made here): if `N8N_WEBHOOK_URL` or `LENDLOOP_WEBHOOK_SECRET` is unset, blank or unusable, nothing is sent, and the claimed rows go back to `pending` with the attempt not counted, `lastErrorCode` `DELIVERY_NOT_CONFIGURED` and the next attempt in 5 minutes. A permanent failure was rejected so that a missing setting can never exhaust an event. **Such rows stay `pending` and are not listed by `admin:listDeliveryFailures`** (it lists exhausted events and failure reports); they are visible in the Convex dashboard, each with `lastErrorCode` `DELIVERY_NOT_CONFIGURED`.
 
-**Address rule** (choice made here): `N8N_WEBHOOK_URL` is the n8n host address (http or https, no credentials, query, fragment or other path); the request goes to `<origin>/webhook/lendloop/v1/events`. The full event path as the value is also accepted.
+**Address rule** (Decision 0014): `N8N_WEBHOOK_URL` is the n8n host address: `https`, or `http` for a loopback host only (`localhost`, `127.0.0.0/8`, `[::1]`), with no credentials, query, fragment or other path. Plain `http` to any other host is treated as not configured. The request goes to `<origin>/webhook/lendloop/v1/events`. The full event path as the value is also accepted.
+
+**Secret length** (Decision 0014): `LENDLOOP_WEBHOOK_SECRET` must be at least 32 bytes in UTF-8. `readWebhookSecret` returns nothing for a shorter one, and `signAutomationRequest` and the verifier refuse it (`AUTOMATION_NOT_CONFIGURED`), so a short secret is treated as not configured in both directions. The limit counts bytes, not characters.
 
 ### The signed callback (`applyEventWriteback`)
 
 **Lease rule** (choice made here): the callback body has no lease token and n8n never holds one, so it is authenticated by its signature and keyed by the event id. It applies to a `pending` or `delivering` row, clears the lease and so fences out a worker still in flight. `sent` finishes the row; `exhausted` gives up; `failed` records the code and, on a `delivering` row, counts as a failed attempt (backoff, or exhausted after the fifth). A finished row is never moved: a distinct disagreeing command is `409 CALLBACK_STATE_CONFLICT`, an agreeing one is accepted, and a `sent` row may learn a provider reference it lacked.
+
+**The callback is not bound to an attempt** (Decision 0014): because the body has no lease token or attempt number, a late, different `failed` or `exhausted` callback about an earlier attempt acts on a later attempt that is in flight and fences its worker out (its `sent` result is then ignored). This is pinned by a test. Only a caller holding the signing secret can do it, so the risk is to data integrity and reliability. Binding the callback to an attempt changes the contract shape and is an **open owner decision**, carried to TASK-QUALITY.
 
 **Old receipts**: receipts written before this task recorded "accepted" and changed nothing. They have no `effectVersion` (new optional field on `automationReceipts`, written for event write-backs only), so a same-key replay applies the command again and then updates the receipt; if the row now contradicts the command the answer is `409 CALLBACK_STATE_CONFLICT` and the receipt is left alone.
 
@@ -83,7 +87,7 @@ The limits (batch 10, lease 120 s, 5 attempts, request timeout 10 s, `Retry-Afte
 
 ### Admin view (`convex/admin.ts`)
 
-`admin:listDeliveryFailures`: admin only (anonymous is `UNAUTHENTICATED`, a signed-in non-admin `FORBIDDEN`), read only, takes no arguments. Returns exhausted events (event id, type, attempt count, safe code, failure class, created and exhausted times, correlation ids from the failure reports) and the failure reports (with the event's type and status when known). Each list is newest first, at most 200 rows, with a `truncated` flag. No payload, recipient, lease token, provider reference or secret. There is no page for it yet.
+`admin:listDeliveryFailures`: admin only (anonymous is `UNAUTHENTICATED`, a signed-in non-admin `FORBIDDEN`), read only, takes no arguments. Returns exhausted events (event id, type, attempt count, safe code, failure class, created and exhausted times, correlation ids from the failure reports) and the failure reports (with the event's type and status when known). Each list is newest first, at most 200 rows, with a `truncated` flag. Exhausted events are ordered by when they were exhausted (index `by_status_updatedAt`; an exhausted row is never changed again, so `updatedAt` is that time), so the 200 row cut keeps the most recently exhausted events. Events waiting with `DELIVERY_NOT_CONFIGURED` are `pending` and are not listed. No payload, recipient, lease token, provider reference or secret. There is no page for it yet.
 
 ### Wiring and documents
 
@@ -91,9 +95,11 @@ The limits (batch 10, lease 120 s, 5 attempts, request timeout 10 s, `Retry-Afte
 
 ## Out of scope and known limits
 
-- **No live delivery.** The dispatcher has only run against a mocked `fetch`. Nothing was sent to n8n.
-- **No n8n workflows**, including the error workflow that reports failures. The workflow must de-duplicate on the event id or idempotency key, and must send an after-acceptance failure to `/failures`.
-- **No recovery of an exhausted event.** It is inspectable but not replayable (see REQ-032-AC4 above). A replay would reuse the original event id and idempotency key; it is a new admin power and needs an owner decision.
+- **No delivery to a real n8n.** Nothing was sent to n8n. The dispatcher ran against a mocked `fetch` in the tests, and live on local Convex against a local stand-in receiver (see [Tests and evidence](#tests-and-evidence)).
+- **No n8n workflows**, including the error workflow that reports failures (REQ-032-AC1, DEF-017). The workflow must de-duplicate on the event id or idempotency key, and must send an after-acceptance failure to `/failures`.
+- **No recovery of an exhausted event** (DEF-019). It is inspectable but not replayable (see REQ-032-AC4 above). A replay would reuse the original event id and idempotency key; it is a new admin power and needs an owner decision.
+- **The callback is not bound to an attempt** (see [The signed callback](#the-signed-callback-applyeventwriteback)): an open owner decision.
+- **Rows waiting with `DELIVERY_NOT_CONFIGURED` are not listed** by the admin query; they are visible in the Convex dashboard only.
 - **`sent` means n8n accepted the request** (HTTP 2xx), not that a message reached a person. A later `failed` or `exhausted` callback for a `sent` event is `CALLBACK_STATE_CONFLICT`; the workflow reports such a failure through `/failures`.
 - **Retry timing granularity:** a retry is sent at the next 60 second sweep after its wait ends, so up to about a minute late.
 - **A row's failure class is derived from its code**, not stored. A retryable code that ran out of attempts is shown as `transient`.
@@ -122,6 +128,12 @@ Tests added:
 - `tests/dispatch/failures-admin.test.ts`: anonymous, non-admin and forged arguments; the listing's fields, joins, ordering, the 200 row bound and `truncated`; that it only reads.
 - `tests/dispatch/dispatch-source.test.ts`: the six internal functions, one environment read, one outbound call, order of validate, sign and send, no body, message or stack read, randomness only in the token, the fence before any write, the cron, the pure rules and the wiring.
 - `tests/integration/dispatch/outbound-contract.test.ts` (Node runtime): the outbound request against an independent `node:crypto` HMAC and the verifier, the same logical request on each retry, no signing without a secret, the whole retry schedule and the address rule.
+- `tests/integration/dispatch/outbound-edge.test.ts` (Node runtime): every event type sent as its stored minimal payload, the signature binding method, path, event id, time and body, the exact five minute window, and the logical key staying the same between attempts.
+- `tests/dispatch/claim-edge.test.ts`, `tests/dispatch/dispatcher-edge.test.ts` and `tests/dispatch/callback-edge.test.ts` (the test engineer's edge cases): two claims never returning the same row, which rows a claim takes, results from a superseded or foreign lease; statuses outside the tables, exhaustion on the fifth failure, `Retry-After` boundaries, the outbound request across retries, the request timeout, stored rows that do not match their payload and missing configuration with several rows; and the callback with a worker in flight, old receipts, failure reports and logging. `callback-edge.test.ts` also pins that the callback is not bound to an attempt: a late, different `failed` or `exhausted` callback acts on the attempt in flight and its worker's `sent` result is then ignored.
+- `tests/dispatch/support.ts`: shared fixtures (fixed clock, mock n8n, synthetic outbox rows, internal function helpers; `seedEvent` can set `updatedAt`).
+- `tests/domain/dispatch-edge.test.ts`: edge cases for the pure rules (the class of every status from 100 to 599, safe codes, jitter, `Retry-After` parsing, the plan after a failed attempt and more ways for the address to be not configured).
+- `tests/admin/delivery-failures-edge.test.ts`: the admin failure list for forged and borderline callers, what an admin sees after real deliveries fail, and the bounds.
+- Review fixes (Decision 0014): `tests/dispatch/policy.test.ts` (https accepted; http accepted for `localhost`, `127.0.0.0/8` and `[::1]` only; `http://n8n.example`, `http://10.0.0.5` and look-alike hosts refused), `tests/automation/signatures.test.ts` (secrets of 31 and 32 bytes, including multi-byte characters, for reading, signing and verifying), `tests/automation/http.test.ts` and `tests/dispatch/dispatcher.test.ts` (a short secret and a non-loopback `http` address count as not configured), `tests/dispatch/failures-admin.test.ts` (exhausted events ordered by exhaustion time, the 200 row cut, and rows waiting with `DELIVERY_NOT_CONFIGURED` not listed) and `tests/domain/schema.test.ts` (the new `by_status_updatedAt` index).
 
 Changed on purpose (existing tests that described the behaviour this task replaces; no assertion was weakened to make code pass):
 
@@ -130,15 +142,22 @@ Changed on purpose (existing tests that described the behaviour this task replac
 - `tests/automation/automation-source.test.ts` and `tests/unit/automation-source-boundary.test.ts`: `convex/automation.ts` now holds six internal functions, reads `N8N_WEBHOOK_URL`, makes one outbound request and schedules itself. The rules are narrowed to those exceptions (one named environment variable, one `fetch`, `runAfter` only, no identity, no logging, no delete or replace); the dispatcher checks are in `tests/dispatch/dispatch-source.test.ts`.
 - `tests/admin/admin-source.test.ts`: the admin surface gains `listDeliveryFailures` (8 handlers, 5 bounded reads); the outbox may be read but never written by an admin function.
 
-Not run in this change and still to be recorded:
+Results on the reviewed commit (c1533ee): lint, typecheck, unit, Convex, integration and build passed. The review fixes in this note (HTTPS rule, minimum secret length, exhausted ordering and the new tests) were written after that run, so the same commands must be run again on the commit that carries them.
 
-- **Every check above was written without a shell and has not been run by the author.** The results must come from the verified run on the exact commit. Assertions that depend on `convex-test` behaviour (the `_scheduled_functions` entry, field removal on patch, index ranges on optional fields) are the most likely to need a fix.
-- **Deferred, live:** one real signed round trip to a running n8n, and that the workflow de-duplicates on the event id or idempotency key.
-- **Deferred, manual:** the n8n error workflow, checks on workflow execution data, and a run of retry exhaustion and failure visibility against the real workflow.
-- **Deferred:** owner decision on replaying an exhausted event.
+Live local run (Decision 0013): on local Convex, against a local stand-in receiver that verified signatures independently (not n8n), these were checked: a delivery, a 503 retry that then succeeded, a permanent 400 exhausted at attempt 1, and the admin failure list. **Covered by automated tests only, not run live:** lease recovery after a worker crash, exhaustion after five attempts and the signed callback.
+
+Not run:
+
+- `npm run validate:workflows` and `npm run test:e2e`: not scripts yet, there are no workflows, and the packet does not list them. Recorded as not run, not passed.
+- **Deferred, live (DEF-016):** one real signed round trip to a running n8n, and that the workflow de-duplicates on the event id or idempotency key.
+- **Deferred, manual (DEF-017):** the n8n error workflow and its failure reports.
+- **Deferred (DEF-018):** live retry exhaustion after five attempts, lease recovery and the signed callback against a running deployment.
+- **Deferred (DEF-019):** replay of exhausted events, which needs an owner decision.
 
 ## Follow-ups
 
 - Workflow tasks: the event workflow (de-duplicate on the key, report outcomes to `events/writeback`), the error workflow (report to `failures` with workflow, execution and correlation ids), and the manual check of retry exhaustion against them.
 - Owner: decide whether an admin may replay an exhausted event under its original event id and idempotency key, then add it and a page for `listDeliveryFailures`.
+- Owner (TASK-QUALITY): decide whether the callback should carry an attempt number or delivery id, so a late callback about an earlier attempt can be ignored.
+- Maybe: show events waiting with `DELIVERY_NOT_CONFIGURED` in the admin view.
 - Overdue task: reuse the claim and retry rules for reminders if it needs them.

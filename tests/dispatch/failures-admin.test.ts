@@ -123,8 +123,8 @@ describe("who may look", () => {
 describe("exhausted events", () => {
   it("lists only exhausted rows, with event id, type, count, code, class and times", async () => {
     const w = await world();
-    await seedEvent(w.t, { n: 1, status: "exhausted", attemptCount: 5, lastErrorCode: "HTTP_503", nextAttemptAt: NOON + 10 });
-    await seedEvent(w.t, { n: 2, status: "exhausted", attemptCount: 1, lastErrorCode: "HTTP_404", nextAttemptAt: NOON + 20 });
+    await seedEvent(w.t, { n: 1, status: "exhausted", attemptCount: 5, lastErrorCode: "HTTP_503", nextAttemptAt: NOON + 10, updatedAt: NOON + 10 });
+    await seedEvent(w.t, { n: 2, status: "exhausted", attemptCount: 1, lastErrorCode: "HTTP_404", nextAttemptAt: NOON + 20, updatedAt: NOON + 20 });
     await seedEvent(w.t, { n: 3, status: "pending", lastErrorCode: "HTTP_503" });
     await seedEvent(w.t, { n: 4, status: "delivering", leaseToken: "held", leaseExpiresAt: NOON + 1000 });
     await seedEvent(w.t, { n: 5, status: "sent" });
@@ -139,10 +139,34 @@ describe("exhausted events", () => {
       failureCode: "HTTP_503",
       failureClass: "transient",
       createdAt: NOON,
-      exhaustedAt: NOON,
+      exhaustedAt: NOON + 10,
       correlationIds: [],
     });
-    expect(exhausted.rows[0]).toMatchObject({ failureCode: "HTTP_404", failureClass: "permanent", attemptCount: 1 });
+    expect(exhausted.rows[0]).toMatchObject({ failureCode: "HTTP_404", failureClass: "permanent", attemptCount: 1, exhaustedAt: NOON + 20 });
+  });
+
+  it("orders by when the event was exhausted, not by its last scheduled attempt time", async () => {
+    const w = await world();
+    // Event 1 was scheduled furthest ahead but exhausted first; event 3 was exhausted last.
+    await seedEvent(w.t, { n: 1, status: "exhausted", lastErrorCode: "HTTP_503", nextAttemptAt: NOON + 9_000, updatedAt: NOON + 100 });
+    await seedEvent(w.t, { n: 2, status: "exhausted", lastErrorCode: "HTTP_503", nextAttemptAt: NOON + 5_000, updatedAt: NOON + 200 });
+    await seedEvent(w.t, { n: 3, status: "exhausted", lastErrorCode: "HTTP_503", nextAttemptAt: NOON + 1_000, updatedAt: NOON + 300 });
+    const { exhausted } = await list(w.admin);
+    expect(exhausted.rows.map((row) => row.eventId)).toEqual([eventIdOf(3), eventIdOf(2), eventIdOf(1)]);
+    expect(exhausted.rows.map((row) => row.exhaustedAt)).toEqual([NOON + 300, NOON + 200, NOON + 100]);
+  });
+
+  it("the 200 row cut keeps the most recently exhausted events, whatever their attempt times", async () => {
+    const w = await world();
+    for (let n = 1; n <= 201; n += 1) {
+      // Attempt times run the other way round, so the old order would drop the newest rows.
+      await seedEvent(w.t, { n, status: "exhausted", lastErrorCode: "HTTP_503", nextAttemptAt: NOON + 1_000 - n, updatedAt: NOON + n });
+    }
+    const { exhausted } = await list(w.admin);
+    expect(exhausted.truncated).toBe(true);
+    expect(exhausted.rows).toHaveLength(200);
+    expect(exhausted.rows[0].eventId).toBe(eventIdOf(201));
+    expect(exhausted.rows[199].eventId).toBe(eventIdOf(2));
   });
 
   it("returns exactly the allowlisted fields: no payload, recipient, lease or provider data", async () => {
@@ -178,7 +202,7 @@ describe("exhausted events", () => {
   it("is bounded to 200 rows, newest first, and says when it was cut short", async () => {
     const w = await world();
     for (let n = 1; n <= 201; n += 1) {
-      await seedEvent(w.t, { n, status: "exhausted", attemptCount: 5, lastErrorCode: "HTTP_503", nextAttemptAt: NOON + n });
+      await seedEvent(w.t, { n, status: "exhausted", attemptCount: 5, lastErrorCode: "HTTP_503", nextAttemptAt: NOON + n, updatedAt: NOON + n });
     }
     const { exhausted } = await list(w.admin);
     expect(exhausted.rows).toHaveLength(200);
@@ -193,6 +217,15 @@ describe("exhausted events", () => {
     const { exhausted } = await list(w.admin);
     expect(exhausted.rows).toHaveLength(200);
     expect(exhausted.truncated).toBe(false);
+  });
+
+  it("does not list rows waiting with DELIVERY_NOT_CONFIGURED: they stay pending (dashboard only)", async () => {
+    const w = await world();
+    await seedEvent(w.t, { n: 1, status: "pending", lastErrorCode: "DELIVERY_NOT_CONFIGURED", nextAttemptAt: NOON + 300_000 });
+    await seedEvent(w.t, { n: 2, status: "exhausted", attemptCount: 5, lastErrorCode: "HTTP_503" });
+    const { exhausted } = await list(w.admin);
+    expect(exhausted.rows.map((row) => row.eventId)).toEqual([eventIdOf(2)]);
+    expect(JSON.stringify(await list(w.admin))).not.toContain("DELIVERY_NOT_CONFIGURED");
   });
 
   it("only reads: the outbox is unchanged by looking", async () => {
