@@ -46,7 +46,7 @@ What this task covers, honestly. Lint, typecheck, unit, Convex and integration t
 | REQ-032-AC1 | The durable failure recorder is `POST /api/automation/v1/failures` into `automationFailures` plus the exhausted outbox rows. | **Deferred to the workflows task:** the dedicated n8n error workflow that calls the recorder. Only the recorder is closed here. |
 | REQ-032-AC2 | A failure record holds event id, workflow id, execution id, correlation id, failure class, stable code and time; an exhausted row holds event id, count, code and time. No secret, payload or contact data. The admin list joins them by event id. | None known. |
 | REQ-032-AC3 | Classification table in [automation contract](../automation-contract.md#retry-policy); unknown classes are permanent. | None known. |
-| REQ-032-AC4 | **Inspection is met.** An admin can see exhausted events, newest exhausted first (bounded to 200). | **Recovery is deferred:** no replay is built, because the admin powers are fixed (an admin cannot replay events) and a replay power needs an owner decision. Until then an operator can recover an exhausted event only through the Convex dashboard, which is not a product path. |
+| REQ-032-AC4 | **Inspection is met.** An admin can see exhausted events, newest exhausted first (bounded to 200). **Recovery is an operator procedure, not a product feature:** an operator edits the exhausted `notificationOutbox` row in the Convex dashboard (`status` `"pending"`, `attemptCount` `0`, `nextAttemptAt` `0`, nothing else changed), and the sweep resends it under its original `eventId` and `idempotencyKey`. Steps: [Recovering an exhausted event](../automation-contract.md#recovering-an-exhausted-event). | **In-app replay is deferred:** the admin powers are fixed (an admin cannot replay events) and a replay power needs an owner decision. The dashboard procedure was written from `claimBatch` and `sweepOutbox` and has not been run live. |
 | REQ-032-AC5 | Every failure ends in a retry, an exhausted row, a released row with a visible code, or a stored failure report. A report for an unknown event is still stored. | None known. |
 | REQ-033-AC1 | Receipts stay unique per operation and key; the outbox stays unique per dedupe key; the claim, completion and callback are fenced by status and token. | None known. |
 | REQ-033-AC2 | A repeated identical callback answers the stored outcome and changes nothing. | None known. |
@@ -97,7 +97,7 @@ The limits (batch 10, lease 120 s, 5 attempts, request timeout 10 s, `Retry-Afte
 
 - **No delivery to a real n8n.** Nothing was sent to n8n. The dispatcher ran against a mocked `fetch` in the tests, and live on local Convex against a local stand-in receiver (see [Tests and evidence](#tests-and-evidence)).
 - **No n8n workflows in this task**, including the error workflow that reports failures (REQ-032-AC1). The workflow must de-duplicate on the event id or idempotency key, and must send an after-acceptance failure to `/failures`. TASK-WORKFLOWS has since built the three workflows and run them live on `729fe66` (see [TASK-WORKFLOWS](TASK-WORKFLOWS.md)).
-- **No recovery of an exhausted event.** It is inspectable but not replayable (see REQ-032-AC4 above). A replay would reuse the original event id and idempotency key; it is a new admin power and needs an owner decision.
+- **No in-app recovery of an exhausted event.** It is inspectable in the app and recoverable only by an operator in the Convex dashboard (see REQ-032-AC4 above). An in-app replay would reuse the original event id and idempotency key; it is a new admin power and needs an owner decision.
 - **The callback is not bound to an attempt** (see [The signed callback](#the-signed-callback-applyeventwriteback)): an open owner decision.
 - **Rows waiting with `DELIVERY_NOT_CONFIGURED` are not listed** by the admin query; they are visible in the Convex dashboard only.
 - **`sent` means n8n accepted the request** (HTTP 2xx), not that a message reached a person. A later `failed` or `exhausted` callback for a `sent` event is `CALLBACK_STATE_CONFLICT`; the workflow reports such a failure through `/failures`.
@@ -152,7 +152,7 @@ Not run:
 - **Deferred, live, partly done since:** the live check against n8n 2.50.20 on `729fe66` passed 9 of 9, and n8n de-duplicated the repeat of an event (answered `duplicate`). **Still not run:** a delivery sent by this dispatcher itself to a running n8n, and de-duplication across an n8n restart.
 - **Error workflow, done since (live):** the n8n error workflow ran on a real failure and Convex stored its report (permanent `WRITEBACK_REJECTED` with the event id).
 - **Deferred, partly done since:** the signed callback was exercised live by n8n on `729fe66` (a check with an outbox row that exists: the run succeeded). **Still not run live:** retry exhaustion after five attempts and lease recovery.
-- **Deferred:** replay of exhausted events, which needs an owner decision.
+- **Deferred:** in-app replay of exhausted events, which needs an owner decision. The Convex dashboard recovery procedure has not been run live.
 
 ## Follow-ups
 

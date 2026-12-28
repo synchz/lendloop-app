@@ -39,7 +39,7 @@ This note separates what the take-home delivers today from what would be needed 
 - Replace the mock with a real channel through a new signed contact lookup that returns only the one destination needed, and give that channel its own idempotency key at the provider. Delivery is at least once today, not exactly once.
 - n8n answers `200` before the delivery. For a real channel, answer after delivery or bind the write-back to a delivery attempt (an open decision).
 - Add a catch-up for a missed 09:00 UTC run (a second trigger or a check on start); today a down day is skipped.
-- Decide how an exhausted event is replayed; there is no replay today.
+- Decide how an exhausted event is replayed in the product. Today an operator recovers one by editing its outbox row in the Convex dashboard (see below).
 - **Email bounce handling and provider rate limits.** If the channel is email, handle bounces and complaints (stop sending to an address that bounces, and record it), and respect the provider's sending limits with a queue and backoff, so a burst of reminders does not get the account throttled or blocked.
 
 ### Retention and backups
@@ -57,7 +57,8 @@ This note separates what the take-home delivers today from what would be needed 
 ### Audit trail and admin recovery
 
 - **Audit trail.** Admin actions (removing a listing, marking a lender trusted) are not recorded as an audit log with who, what and when. Add an append-only record of admin actions and of changes to the admin allowlist, and decide how long to keep it.
-- **Admin recovery.** There is no replay of exhausted events and no undo for an admin removal. Add an admin-visible, authorized way to replay an exhausted event under its original id and key, and to restore a removed listing, each with an audit entry. Also decide how to regain admin access if the allowlist is lost or wrong (it is a Convex deployment setting).
+- **Exhausted events today: operator recovery.** An operator with access to the Convex deployment can resend an exhausted event by editing its `notificationOutbox` row in the Convex dashboard (status back to `pending`, `attemptCount` and `nextAttemptAt` to `0`, nothing else changed); the 60 second sweep then sends it under its original event id and idempotency key. The steps are in [Recovering an exhausted event](automation-contract.md#recovering-an-exhausted-event). This is a manual database edit: it needs deployment access, is not checked by LendLoop's rules, and leaves no LendLoop audit entry.
+- **Admin recovery for production.** There is no in-app replay of exhausted events and no undo for an admin removal. Add an admin-visible, authorized way to replay an exhausted event under its original id and key, and to restore a removed listing, each with an audit entry, so that operators no longer edit rows by hand. Also decide how to regain admin access if the allowlist is lost or wrong (it is a Convex deployment setting).
 
 ### Dependency updates and vulnerability response
 

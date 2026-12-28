@@ -203,7 +203,8 @@ docker compose restart n8n
 | The error workflow link points at nothing after an import | Follow [Linking the error workflow](#linking-the-error-workflow). |
 | n8n was down at 09:00 UTC | There is no catch-up. The next day's run reminds about every loan overdue then. Do not run the schedule by hand to make up a missed day unless the reminder date is acceptable: the date is always the server's date. |
 | The n8n database was lost | Import the three exports again. The memory of handled events and reminders is gone, so a repeat of an old event can create a second mock record; Convex's receipts still keep every write-back and every reminder unique. |
-| Events stay `pending` in Convex | Check `N8N_WEBHOOK_URL` in the Convex deployment (https, or http for loopback) and that the workflow is active. Exhausted events are listed for an admin; replaying them is not built. |
+| Events stay `pending` in Convex | Check `N8N_WEBHOOK_URL` in the Convex deployment (https, or http for loopback) and that the workflow is active. |
+| An event is `exhausted` in Convex | There is no in-app replay; recover it in the Convex dashboard (full steps: [Recovering an exhausted event](../docs/automation-contract.md#recovering-an-exhausted-event)). Take its `eventId` from `admin:listDeliveryFailures`, fix the cause first (n8n down, `N8N_WEBHOOK_URL`, `LENDLOOP_WEBHOOK_SECRET`), then on its `notificationOutbox` row set `status` to `"pending"`, `attemptCount` to `0` (required: a row at 5 attempts is exhausted again at once) and `nextAttemptAt` to `0`, check the lease fields are unset, and change nothing else. The sweep sends it within 60 seconds under the original `eventId` and `idempotencyKey`; if this workflow already holds the key it answers `duplicate` and delivers nothing again. |
 
 ## Mock behaviour
 
