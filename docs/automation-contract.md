@@ -258,7 +258,7 @@ Each item is exactly these five fields and nothing else:
 
 | Field | Value |
 | --- | --- |
-| `reminderKey` | `<requestId>:<reminderDateUtc>`. The deterministic idempotency key: the same loan on the same UTC day always has the same key, and a new day has a new one. The `overdue:` prefix that an earlier decision (OQ-008) named is not used: the key stays as built in the contract foundation and documented here in v1. Receipts are scoped by operation, so the key cannot collide with a key of another operation. Changing it would change a documented contract value, which is for the owner to approve with v1. |
+| `reminderKey` | `<requestId>:<reminderDateUtc>`. The deterministic idempotency key: the same loan on the same UTC day always has the same key, and a new day has a new one. The `overdue:` prefix that an earlier plan named is not used: the key stays as built in the contract foundation and documented here in v1. Receipts are scoped by operation, so the key cannot collide with a key of another operation. Changing it would change a documented contract value, which is for the owner to approve with v1. |
 | `requestId` | The borrow request (loan) id. |
 | `toolName` | The tool name snapshot taken when the request was made. Control, line separator, lone surrogate and bidirectional characters are removed (the set a listing name and an event refuse), the text is normalized to NFC and cut to 80 code points. A name with nothing left becomes `Tool`, so a loan is never dropped because of its name. |
 | `endDate` | The due date, `YYYY-MM-DD`, UTC, inclusive. |

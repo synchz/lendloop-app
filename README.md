@@ -31,7 +31,7 @@ No paid service is needed. The Clerk, Convex and n8n free or self-hosted tiers a
 All commands from the repository root.
 
 1. **Install.** `npm ci`
-2. **Environment file.** `cp .env.example .env.local` and fill in values locally. `.env.local` is ignored by git; never commit values. The names are listed in [Environment variable names](#environment-variable-names).
+2. **Environment file.** `cp .env.example .env.local` and fill in only the names whose "Where it is set" column says web app. Leave the Convex deployment, n8n and browser-test names empty in `.env.local`: the signing secret and the n8n encryption key must not go into the web app's env file. `.env.local` is ignored by git; never commit values. The names are listed in [Environment variable names](#environment-variable-names).
 3. **Local Convex.** Run `npx convex dev`. When it asks, choose the local deployment that needs no account. It prints the deployment URL (put it in `NEXT_PUBLIC_CONVEX_URL`) and the HTTP actions address (put it in `LENDLOOP_CONVEX_SITE_URL`). Keep it running; it pushes `convex/` as you edit.
 4. **Backend settings in the Convex deployment** (not in `.env.local`). Use `npx convex env set <NAME> <value>` for `LENDLOOP_WEBHOOK_SECRET` (random, at least 32 bytes), `N8N_WEBHOOK_URL` (`http://127.0.0.1:5678` for a local n8n), `LENDLOOP_ADMIN_CLERK_IDS` (your Clerk user ID, once you have one) and `CLERK_JWT_ISSUER_DOMAIN`.
    **Warning:** a value typed on the command line can stay in your shell history and be visible in the process list while the command runs. For the signing secret, avoid typing it inline: read it from a prompt or a file into a shell variable that is not exported and not echoed, then pass the variable, for example `read -rs LENDLOOP_SECRET` followed by `npx convex env set LENDLOOP_WEBHOOK_SECRET "$LENDLOOP_SECRET"`. The variable expands in your shell, so the value is still passed as an argument and can show in the process list for a moment; it stays out of the history. Check `npx convex env set --help` for an option that reads from a file or from standard input before relying on one. The Convex dashboard (Settings, Environment Variables) is another way that never puts the value on a command line.
@@ -68,11 +68,12 @@ docker compose config --quiet  # checks the file; it fails if a required name is
 
 # 3. n8n
 docker compose up -d n8n
+# Open http://127.0.0.1:5678 and create the owner account now, before the imports.
 docker compose exec n8n n8n import:workflow --input=/workflows/error-handler.json
 docker compose exec n8n n8n import:workflow --input=/workflows/request-notification.json
 docker compose exec n8n n8n import:workflow --input=/workflows/daily-overdue.json
 docker compose restart n8n
-# Open http://127.0.0.1:5678, create the owner account, check the error workflow link, activate all three.
+# Then in the editor: check the error workflow link of the two main workflows, activate all three.
 
 # 4. Optional: the web app in a container (needs the Clerk and Convex names below as build arguments)
 docker compose --profile web up --build web
