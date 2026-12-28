@@ -12,8 +12,10 @@ import {
 
 /*
  * Identity: a user row is created by the server from the authenticated
- * identity. There is deliberately no role, owner or trusted field on users:
- * roles come from the server allowlist on each call.
+ * identity. There is deliberately no role or owner field on users: roles come
+ * from the server allowlist on each call. The one admin-set field is the
+ * optional trustedLender badge flag (absent means false); only an admin
+ * function writes it, and it grants no rights.
  *
  * Tools, borrow requests and the notification outbox are reserved here before
  * the lifecycle functions that use them. Dates are UTC YYYY-MM-DD strings.
@@ -23,6 +25,7 @@ export default defineSchema({
     issuer: v.string(),
     subject: v.string(),
     createdAt: v.number(),
+    trustedLender: v.optional(v.boolean()),
   }).index("by_issuer_subject", ["issuer", "subject"]),
 
   // A listing is never deleted: removal sets status "removed" and removedAt.

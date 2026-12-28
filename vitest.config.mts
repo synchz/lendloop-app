@@ -20,6 +20,7 @@ export default defineConfig({
       "tests/outbox/**/*.test.ts",
       "tests/requests/**/*.test.ts",
       "tests/loans/**/*.test.ts",
+      "tests/admin/**/*.test.ts",
     ],
     server: {
       deps: {

@@ -32,8 +32,8 @@ import type schema from "./schema";
  * fails before any handler runs.
  *
  * A listing is never deleted. Removal sets status "removed" and removedAt, and
- * request history is left untouched. Admin removal is a separate function in a
- * later task; nothing here gives an admin extra rights.
+ * request history is left untouched. Admin removal is a separate function in
+ * convex/admin.ts; nothing here gives an admin extra rights.
  *
  * Policy per function:
  * - register: any signed-in caller; creates their own user row if missing.
