@@ -45,7 +45,7 @@ All commands from the repository root.
    Then open the editor (`http://127.0.0.1:5678`), check each of the two main workflows names **LendLoop error handler** under Settings, then activate all three. Details, recovery and the rebinding steps are in [n8n/README.md](n8n/README.md).
 7. **Run the app.** `npm run dev`, then open `http://localhost:3000`.
 
-Sign-in note: the real Clerk sign-in journeys (`npm run test:e2e:clerk`) run against a Clerk development instance with three synthetic test users. They were extended to cover listings, a two-user request, approval, decline and return, the admin page, sign-out, the keyboard and axe on the signed-in pages; **their result is recorded by the coordinator, not here.** On a new device Clerk asks for an email verification code after the password; for test addresses of a development instance (`+clerk_test`) the journeys type Clerk's documented fixed test code. The signed-out pages, the redirects of protected routes and the accessibility checks of the signed-out pages have been run (see [Tests and checks](#tests-and-checks)).
+Sign-in note: the real Clerk sign-in journeys (`npm run test:e2e:clerk`) run against a Clerk development instance with three synthetic test users. They were extended to cover listings, a two-user request, approval, decline and return, the admin page, sign-out, the keyboard and axe on the signed-in pages; **this README records no result for them and does not claim they passed.** The script refuses live Clerk keys (it names the setting, never the value). On a new device Clerk asks for an email verification code after the password; for test addresses of a development instance (`+clerk_test`) the journeys type Clerk's documented fixed test code. The signed-out pages, the redirects of protected routes and the accessibility checks of the signed-out pages have been run (see [Tests and checks](#tests-and-checks)).
 
 ## Route B: Docker Compose for reviewers (written, **not run**)
 
@@ -124,7 +124,7 @@ The n8n process settings are set in the environment of the n8n process and are l
 | `npm run test:integration:live` | Signed requests to a running local n8n: seven refusals, one valid event, then the repeat answered `duplicate` | local n8n 2.50.20 with the three workflows active; `LENDLOOP_WEBHOOK_SECRET` and `LENDLOOP_CONVEX_SITE_URL` in n8n and in the command's environment; local Convex. Exits 1 and names the missing prerequisite; never skips |
 | `npm run test:e2e` | Browser journeys that need no sign-in | Chrome; builds and starts the app on a free port with every Clerk and Convex setting forced empty |
 | `npm run test:a11y` | axe-core (WCAG 2.0 and 2.1 A and AA), labels, focus, live status | Chrome; builds the app |
-| `npm run test:e2e:clerk` | Real Clerk sign-in journeys: sign-in, navigation, the `/admin` refusal, skip links, 360 px; listings (add, browse, filter, edit, remove); two users (request, approve, decline, return, both scoped views); the admin lists and the trusted-lender mark; sign-out; keyboard and axe on the signed-in pages | Clerk development instance, Convex deployment, three test users (names above). Exits 1 and names the missing settings; never skips. The result is recorded by the coordinator. |
+| `npm run test:e2e:clerk` | Real Clerk sign-in journeys: sign-in, navigation, the `/admin` refusal, skip links, 360 px; listings (add, browse, filter, edit, remove); two users (request, approve, decline, return, both scoped views); the admin lists and the trusted-lender mark; sign-out; keyboard and axe on the signed-in pages | Clerk development instance, Convex deployment, three test users (names above). Exits 1 and names the missing settings, or the settings that hold a live Clerk key; never skips. No result is recorded here. |
 | `npm run build` | Production build | nothing |
 
 CI (`.github/workflows/ci.yml`) runs install, lint, typecheck, unit, Convex tests and build. It does not run the browser, live or Clerk checks.
@@ -135,7 +135,7 @@ The last full results are those on commit `a973859`, not on the commit that adds
 
 ### Not run
 
-- Real Clerk sign-in journeys, including the axe and keyboard pass on the signed-in pages: not part of the results above. They need the real settings; the coordinator runs them and records the result.
+- Real Clerk sign-in journeys, including the axe and keyboard pass on the signed-in pages: not part of the results above. They need a Clerk development instance, a Convex deployment and three test users; no result is recorded here.
 - The Docker Compose route (no Docker on the host).
 - The 09:00 UTC firing of the schedule (run by hand with a temporary every-minute schedule in a local n8n only).
 - A delivery sent by the Convex dispatcher itself to n8n, static data across an n8n restart, and error workflow rebinding after an editor import.

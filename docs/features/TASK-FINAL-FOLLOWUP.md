@@ -6,7 +6,7 @@
 - REQ-044 (browser journeys and accessibility), acceptance criteria REQ-044-AC3 (critical user flows have browser tests) and REQ-044-AC4 (keyboard, labels, focus, contrast and status announcements are checked), for the signed-in pages.
 - The signed-in flows the journeys drive: REQ-003 and REQ-010 (sign-in, sign-out, protected routes), REQ-011 to REQ-013 (listings and discovery), REQ-014 to REQ-019 (requests, decisions, returns and the scoped views) and REQ-021 (admin).
 
-This follow-up comes after the final gate. It removes the tracked guidance files, rewords code and test comments that cited internal record numbers, extends the real Clerk journeys from sign-in and navigation to the signed-in flows, and fixes a few small carried-forward items. **The real Clerk journeys need real settings and are run by the coordinator, who records the result; this note does not claim they passed.**
+This follow-up removes the tracked guidance files, rewords code and test comments that cited internal record numbers, extends the real Clerk journeys from sign-in and navigation to the signed-in flows, keeps credentials out of every file a failed browser run writes, refuses live Clerk keys in the real Clerk run, and fixes a few small carried-forward items. **The real Clerk journeys need a Clerk development instance, a Convex deployment and three test users. This note records no result for them and does not claim they passed.**
 
 ## Use cases
 
@@ -25,8 +25,8 @@ This follow-up comes after the final gate. It removes the tracked guidance files
 | ID | Wording | What this follow-up does | State |
 | --- | --- | --- | --- |
 | REQ-040-AC3 | No private build prompts, private logs or private planning records are committed. | The root contributor guidance file and the four path-scoped rule files are deleted; `.gitignore` keeps local copies of such files untracked; `tests/unit/repo-boundary.test.ts` checks that none is tracked and that git ignores them. | Met after this follow-up, once the deletion is committed: the repository tracks no guidance files, private prompts, logs or planning records. |
-| REQ-044-AC3 | Critical user flows have browser tests. | `tests/e2e/clerk` now drives listings, discovery, the two-user request flow, the admin page and sign-out through the real UI with real Clerk sessions. | Written. Run by the coordinator with the real settings; the result is recorded there. |
-| REQ-044-AC4 | Keyboard, labels, focus, contrast and status announcements are checked. | Keyboard and focus checks and axe (WCAG 2.0 and 2.1 A and AA, light scheme) on every signed-in page, including the request form and `/admin`. The return button names its date range. The admin lender buttons' accessible names now start with their visible labels (WCAG 2.5.3). | Written. Run by the coordinator; the result is recorded there. What a screen reader announces is not checked by these tests (see below). |
+| REQ-044-AC3 | Critical user flows have browser tests. | `tests/e2e/clerk` now drives listings, discovery, the two-user request flow, the admin page and sign-out through the real UI with real Clerk sessions. | Written. They run with `npm run test:e2e:clerk` and the real settings; no result is recorded in this note. |
+| REQ-044-AC4 | Keyboard, labels, focus, contrast and status announcements are checked. | Keyboard and focus checks and axe (WCAG 2.0 and 2.1 A and AA, light scheme) on every signed-in page, including the request form and `/admin`. The return button names its date range. The admin lender buttons' accessible names now start with their visible labels (WCAG 2.5.3). | Written. They run with `npm run test:e2e:clerk`; no result is recorded in this note. What a screen reader announces is not checked by these tests (see below). |
 
 ## What was implemented
 
@@ -54,9 +54,11 @@ This follow-up comes after the final gate. It removes the tracked guidance files
 - `axe.spec.ts`: axe-core with the same WCAG 2.0 and 2.1 A and AA rules as `tests/accessibility`, in the light scheme, on the dashboard, Browse tools, My listings, My requests, Incoming requests, `/admin` (refused and as admin) and the request form, each after it has loaded.
 - `scripts/e2e-clerk.mjs` and `.env.example`: `LENDLOOP_E2E_OWNER_EMAIL` and `LENDLOOP_E2E_OWNER_PASSWORD` are required settings, listed by name only.
 
-### Browser test hygiene (`playwright.config.ts`)
+### Browser test hygiene (`playwright.config.ts`, `scripts/e2e-clerk.mjs`)
 
 - `trace`, `video` and `screenshot` are all `"off"`, so no recording can hold a credential.
+- `scripts/e2e-clerk.mjs` starts Playwright with `PLAYWRIGHT_NO_COPY_PROMPT=1` (and `LENDLOOP_E2E_MODE=clerk`), always, whatever the calling environment holds. With it, Playwright 1.66.1 writes no `error-context.md` for a failed test. That file holds an ARIA snapshot of the page, which can include the values typed into the sign-in form, so with trace, video and screenshot off and no error context, a failed run leaves no file that could hold a credential. The environment is built by the exported `playwrightEnvironment`; the comment next to the trace, video and screenshot settings in `playwright.config.ts` names it.
+- `scripts/e2e-clerk.mjs` refuses a live Clerk key: a `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` of a production instance (`pk_live_` prefix) or a `CLERK_SECRET_KEY` of one (`sk_live_` prefix). It prints only the name of each such setting, never its value, and exits with 1 before it checks anything else or starts Playwright. The check is the exported `liveKeySettings`. The journeys write rows and sign in test users, so they belong on a development instance only.
 - In clerk mode the app server gets an explicit environment: the public Clerk and Convex settings, `CLERK_SECRET_KEY`, `NODE_ENV`, `PATH` and `NEXT_TELEMETRY_DISABLED`. Playwright merges the test process's environment under this object, so every other name, including the `LENDLOOP_E2E_*` credentials, is listed as undefined there, which removes it from the server's environment. A unit test checks this with synthetic values.
 
 ### Small fixes
@@ -65,11 +67,11 @@ This follow-up comes after the final gate. It removes the tracked guidance files
 - Admin lender buttons (WCAG 2.5.3, axe rule `label-content-name-mismatch`, reported by the axe journey on `/admin`): the accessible names did not contain the visible labels. "Mark trusted" was named "Mark <reference> as a trusted lender" and is now "Mark trusted for <reference>"; "Remove mark" was named "Remove the trusted lender mark from <reference>" and is now "Remove mark for trusted lender <reference>". Each name now starts with its visible label and still names the lender. `tests/unit/admin-views.test.ts`, `tests/unit/admin-views-states.test.ts` and `tests/e2e/clerk/admin.spec.ts` use the new names. The other buttons on `/admin` already match: "Remove" is named "Remove listing <tool> by <reference>", and "Confirm remove" and "Cancel" have no separate name.
 - README Route A step 3: `LENDLOOP_CONVEX_SITE_URL` is set in the n8n process environment and in the environment of the live check command, not in `.env.local`. The `.env.example` header now says it lists names only and where real values go.
 - TASK-DOCS: the clean checkout reproduction result, the REQ-040-AC3 row and the Clerk lines are brought up to date. The Docker route stays marked not run.
-- README, the security note and the production note no longer say the Clerk journeys cannot run; they say the journeys were extended and that the coordinator records the result.
+- README, the security note and the production note no longer say the Clerk journeys cannot run; they say the journeys were extended, what they need, and that these documents claim no result for them. The security note also says that the `+clerk_test` users must never be on the admin allowlist of a deployment others can reach, and that no `error-context.md` is written.
 
 ## Out of scope and known limits
 
-- **The real Clerk journeys were not run as part of this change.** They need a Clerk development instance, a Convex deployment and the three test users; the coordinator runs `npm run test:e2e:clerk` and records the result. Selectors follow the coordinator's first real run and the views' source; anything the first full run shows otherwise is to be fixed then.
+- **This note records no result for the real Clerk journeys.** They need a Clerk development instance, a Convex deployment and the three test users, and run with `npm run test:e2e:clerk`. Selectors follow the views' source and the earlier sign-in and navigation journeys; anything a full run shows otherwise is to be fixed then.
 - **Screen reader output cannot be checked by Playwright.** The tests check roles, names, live regions present in the page, focus and axe rules, not what a screen reader announces. A manual screen reader pass is still needed.
 - The keyboard checks confirm that a focus indicator is present (an outline of at least 2 px, or a focus ring shadow on third-party controls); they do not measure its contrast against every background.
 - The journeys write rows to the test Convex deployment. Each test removes the listings it adds, and every request it opens is decided or returned. A run that fails midway can leave a listing or a pending request behind; tool names carry a timestamp, so later runs are not affected, but a borrower with ten pending requests left over would hit the pending limit.
@@ -80,7 +82,7 @@ This follow-up comes after the final gate. It removes the tracked guidance files
 
 ## Tests and evidence
 
-Check results on the uncommitted working tree of this follow-up (base `a602a6c`). They are not results for a commit; the commit under review needs its own run.
+Earlier check results, taken on the working tree of this follow-up (base `a602a6c`) before its last changes. They are not results for the commit that adds this note: the sign-out helper in `tests/e2e/clerk/support.ts`, the admin lender button names (`features/admin/admin-view.tsx`, the admin view tests and the admin journey), the error context and live key settings of `scripts/e2e-clerk.mjs` with their unit tests, and this note changed after them.
 
 - `npm run lint`: passed.
 - `npm run typecheck`: passed.
@@ -91,24 +93,20 @@ Check results on the uncommitted working tree of this follow-up (base `a602a6c`)
 - `npm run build`: passed.
 - `npm run test:e2e`: 48 passed.
 - `npm run test:a11y`: 25 passed.
-- `npm run test:e2e:clerk`: the result is recorded by the coordinator, not here.
-
-The build and the two browser runs ran before a last change to the sign-out helper in `tests/e2e/clerk/support.ts` and to this note; neither is part of what they test. Lint, typecheck and unit ran again after it.
-
-The results above were taken before the admin lender button names changed. That change touches `features/admin/admin-view.tsx` and the admin view tests and journey, so lint, typecheck, unit, build, `test:e2e` and `test:a11y` need a new run, and the axe journey on `/admin` is checked again in the coordinator's `test:e2e:clerk` run.
+- `npm run test:e2e:clerk`: no result is recorded in this note.
 
 New and changed tests:
 
 - `tests/unit/repo-boundary.test.ts`: no guidance file tracked, the ignore entries and their place, and git really ignoring them.
 - `tests/unit/return-button-and-browser-config-edge.test.ts`: the return button with and without dates; trace, video and screenshot off; the clerk-mode server environment keeps the app settings and removes the test credentials and every other name.
-- `tests/unit/browser-tests-config.test.ts`: the owner settings are required and named when missing; every file of the Clerk journeys (not only one) reads credentials from the environment, holds no literal address or credential, prints nothing, names a missing setting and never skips.
+- `tests/unit/browser-tests-config.test.ts`: the owner settings are required and named when missing; every file of the Clerk journeys (not only one) reads credentials from the environment, holds no literal address or credential, prints nothing, names a missing setting and never skips. New: `playwrightEnvironment` sets `PLAYWRIGHT_NO_COPY_PROMPT` to `"1"` and `LENDLOOP_E2E_MODE` to `"clerk"` even over another inherited value, keeps the rest and does not change its input; the script passes that environment to its one Playwright process; `playwright.config.ts` names the setting next to trace, video and screenshot. `liveKeySettings` names a live publishable key, a live secret key or both, accepts development, unset and blank keys, and returns names only; the script with live keys exits with 1, names the settings and prints no value. The key values in these tests are synthetic and built from parts.
 - `tests/unit/requests-views.test.ts`: the return button's name with dates in both views.
 - `tests/unit/admin-views.test.ts` and `tests/unit/admin-views-states.test.ts`: the admin lender buttons' new names ("Mark trusted for <reference>", "Remove mark for trusted lender <reference>").
-- `tests/e2e/clerk/*.spec.ts`: the journeys above. Listed with `playwright test --list --project=clerk` in clerk mode (21 tests in 7 files); not run.
+- `tests/e2e/clerk/*.spec.ts`: the journeys above. Listed with `playwright test --list --project=clerk` in clerk mode (21 tests in 7 files); no run result is recorded in this note.
 
 ## Follow-ups
 
-- Coordinator: run `npm run test:e2e:clerk` with the real settings, record the result and the commit, and fix any selector the first full run shows to be wrong.
+- Run `npm run test:e2e:clerk` with the real settings of a Clerk development instance, record the result with its commit, and fix any selector a full run shows to be wrong.
 - A manual screen reader pass on the signed-in pages.
 - If a list of delivery failures is added to the admin page, add it to the admin journey.
 - Rename the "simultaneous" test titles the same way, if wanted.

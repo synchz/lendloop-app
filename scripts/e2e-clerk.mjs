@@ -23,6 +23,16 @@
  * There is no test bypass: the journeys sign in through the real sign-in form. When
  * Clerk asks to verify a new device, the journeys type Clerk's documented fixed code
  * for test email addresses.
+ *
+ * The journeys run only against a Clerk development instance. A live Clerk key (the
+ * publishable or secret key of a Clerk production instance, whose type is followed by
+ * "_live_") is refused: the script prints the setting name only, never its value, and
+ * exits with 1. This check comes first, before the check for missing settings.
+ *
+ * Playwright is started with PLAYWRIGHT_NO_COPY_PROMPT=1, so a failing test writes no
+ * error-context.md: that file holds an ARIA snapshot of the page, which can include
+ * what was typed into the sign-in form. Trace, video and screenshot are off in
+ * playwright.config.ts for the same reason.
  */
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
@@ -42,12 +52,56 @@ export const REQUIRED_SETTINGS = [
   "LENDLOOP_E2E_ADMIN_PASSWORD",
 ];
 
-/** The names of the settings that are missing or blank. Names only: no value is ever returned. */
+/**
+ * The names of the settings that are missing or blank. Names only: no value is ever returned.
+ * @param {Record<string, string | undefined>} env
+ * @returns {string[]}
+ */
 export function missingSettings(env) {
   return REQUIRED_SETTINGS.filter((name) => typeof env[name] !== "string" || env[name].trim() === "");
 }
 
+// Each Clerk key setting and the start of its key type; a key of a Clerk production
+// instance starts with "<type>_live_".
+const CLERK_KEY_TYPES = [
+  ["NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY", "pk"],
+  ["CLERK_SECRET_KEY", "sk"],
+];
+
+/**
+ * The names of the Clerk key settings that hold a live (production) key. Names only:
+ * no value is ever returned.
+ * @param {Record<string, string | undefined>} env
+ * @returns {string[]}
+ */
+export function liveKeySettings(env) {
+  return CLERK_KEY_TYPES.filter(([name, type]) => {
+    const value = env[name];
+    return typeof value === "string" && value.trim().startsWith(`${type}_live_`);
+  }).map(([name]) => name);
+}
+
+/**
+ * The environment Playwright is started with: the environment of this command, the
+ * clerk mode, and PLAYWRIGHT_NO_COPY_PROMPT=1 so no error-context.md is written.
+ * @param {Record<string, string | undefined>} env
+ * @returns {Record<string, string | undefined>}
+ */
+export function playwrightEnvironment(env) {
+  return { ...env, LENDLOOP_E2E_MODE: "clerk", PLAYWRIGHT_NO_COPY_PROMPT: "1" };
+}
+
 function main() {
+  const live = liveKeySettings(process.env);
+  if (live.length > 0) {
+    process.stderr.write(
+      "test:e2e:clerk not run: the real Clerk journeys run only against a Clerk development instance, and a live Clerk key is set.\n" +
+        `Settings holding a live key (names only):\n${live.map((name) => `  ${name}`).join("\n")}\n` +
+        "Use the keys of a Clerk development instance.\n",
+    );
+    return 1;
+  }
+
   const missing = missingSettings(process.env);
   if (missing.length > 0) {
     process.stderr.write(
@@ -68,7 +122,7 @@ function main() {
   }
   const result = spawnSync(process.execPath, [cli, "test", "--project=clerk"], {
     stdio: "inherit",
-    env: { ...process.env, LENDLOOP_E2E_MODE: "clerk" },
+    env: playwrightEnvironment(process.env),
   });
   if (result.error !== undefined || result.status === null) {
     process.stderr.write("test:e2e:clerk failed: Playwright could not be started.\n");

@@ -4,7 +4,7 @@
 
 REQ-040, REQ-041, REQ-042 and REQ-043 (documentation and reviewer routes). Goal, as written in the task: "Finish README, architecture/security/production note, Docker Compose reviewer route and no-Docker route, env names, workflow import/recovery and commands. No paid dependencies or claims of untested Docker."
 
-This task changes documents and local-review files only. No application code, test, dependency or workflow export changed. **It does not claim any of the four requirements is complete.** REQ-040-AC3 was not met by this task; it is met after the follow-up [TASK-FINAL-FOLLOWUP](TASK-FINAL-FOLLOWUP.md). The Docker route is unrun. The clean checkout reproduction of Route A ran on `main` at `a602a6c` and passed. The real Clerk sign-in journeys were extended by the follow-up; their result is recorded by the coordinator.
+This task changes documents and local-review files only. No application code, test, dependency or workflow export changed. **It does not claim any of the four requirements is complete.** REQ-040-AC3 was not met by this task; it is met after the follow-up [TASK-FINAL-FOLLOWUP](TASK-FINAL-FOLLOWUP.md). The Docker route is unrun. The clean checkout reproduction of Route A ran on `main` at `a602a6c` and passed. The real Clerk sign-in journeys were extended by the follow-up; no result for them is recorded here.
 
 ## Use cases
 
@@ -62,7 +62,7 @@ The coverage by goal part:
 
 - **The Docker route has not been run.** Docker is not installed on the host where these documents were written. The image tags `docker.n8n.io/n8nio/n8n:2.50.20` and `node:24.24.0-bookworm-slim` were not pulled and not checked for existence. `docker compose config --quiet` was not run. REQ-042-AC2 is documented, but accepting it needs a reviewer or owner exception.
 - Convex is not in the Compose file: the backend image was not pinned or tried. Compose uses host networking, which works on Linux only.
-- Real Clerk sign-in was not run by this task. The Clerk JWT template steps follow Clerk's documented flow and were not tried by this task. The signed-in journeys were extended later by [TASK-FINAL-FOLLOWUP](TASK-FINAL-FOLLOWUP.md); their result is recorded by the coordinator.
+- Real Clerk sign-in was not run by this task. The Clerk JWT template steps follow Clerk's documented flow and were not tried by this task. The signed-in journeys were extended later by [TASK-FINAL-FOLLOWUP](TASK-FINAL-FOLLOWUP.md); no result for them is recorded here.
 - The README's `npx convex dev` description (local deployment with no account, printed addresses) is from earlier local runs and Convex's documented behaviour, not re-run here.
 - Known limits documented, with no code change: admin lists stop at 200 rows; n8n answers 200 before the mock delivery; one 09:00 UTC trigger and no catch-up run; static data de-duplication is for the mock channel only; delivery is at least once, not exactly once; the pending limit counts only requests that start today or later, and expired pending requests can still appear as pending in the owner's incoming list, where approval is refused.
 - `.env.example` now lists every name the documented routes use, including the n8n process settings, `N8N_ENCRYPTION_KEY` and `LENDLOOP_LIVE_N8N_URL`. `.github/workflows/**` was not changed.
@@ -80,12 +80,12 @@ Manual evidence:
 - Still to be recorded: Route B on a Linux host with Docker, or an owner exception. **The Docker route has not been run.**
 - Still to be recorded: a read of `docs/production-note.md` against the list in REQ-043-AC2.
 - REQ-040-AC3: the tracked guidance files are removed by [TASK-FINAL-FOLLOWUP](TASK-FINAL-FOLLOWUP.md).
-- Real Clerk sign-in journeys with a development instance and three test users: extended by the follow-up; the result is recorded by the coordinator.
+- Real Clerk sign-in journeys with a development instance and three test users: extended by the follow-up; no result is recorded here.
 
 ## Follow-ups
 
 - Run Route B once on a host with Docker; correct the file and the README from what happens, and then change "not run".
-- Coordinator: record the result of `npm run test:e2e:clerk` with the Clerk development instance and the three test users, and update the sign-in notes from it.
+- Record the result of `npm run test:e2e:clerk` with the Clerk development instance and the three test users, and update the sign-in notes from it.
 - Decide whether CI should also run `test:integration` and `validate:workflows`.
 - Pin and add a Convex backend image to Compose if a fully containerised route is wanted.
 - Before real use, work through [docs/production-note.md](../production-note.md).
