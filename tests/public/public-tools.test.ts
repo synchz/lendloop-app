@@ -208,20 +208,22 @@ describe("REQ-002-AC4: only currently available tools are listed", () => {
 
 describe("REQ-002-AC4: today is derived on the server in UTC", () => {
   it("still treats 23:59:59.999Z on the end date as covered", async () => {
-    vi.setSystemTime(Date.parse("2026-12-28T23:59:59.999Z"));
+    // Seed at 12:00Z (beforeEach clock), then move the clock to the boundary so
+    // the query itself runs at 23:59:59.999Z, not after midnight.
     const t = setup();
     const toolId = await seedTool(t, { name: "Last millisecond" });
     await seedLoan(t, toolId, { startDate: "2026-12-26", endDate: TODAY, status: "approved" });
+    vi.setSystemTime(Date.parse("2026-12-28T23:59:59.999Z"));
     expect(await list(t)).toStrictEqual([]);
   });
 
   it("at 00:00:00.000Z the next day an unreturned loan is overdue, a returned one is not", async () => {
-    vi.setSystemTime(Date.parse("2026-12-29T00:00:00.000Z"));
     const t = setup();
     const unreturned = await seedTool(t, { name: "Unreturned" });
     await seedLoan(t, unreturned, { startDate: "2026-12-26", endDate: TODAY, status: "approved" });
     const returned = await seedTool(t, { name: "Returned" });
     await seedLoan(t, returned, { startDate: "2026-12-26", endDate: TODAY, status: "returned" });
+    vi.setSystemTime(Date.parse("2026-12-29T00:00:00.000Z"));
     expect(await list(t)).toStrictEqual([{ name: "Returned", category: "tools" }]);
   });
 });
