@@ -46,9 +46,26 @@ No automation body, and no client argument, may supply an owner, role, trusted f
 
 ## Limits that bound abuse
 
-- Each borrower may hold at most 10 pending requests across all tools, and not two overlapping pending requests for one tool. Different borrowers may overlap. Declined, approved and returned requests do not count, and neither does a pending request whose start date is before today (UTC): it has expired and can no longer be approved.
+- Each borrower may hold at most 10 pending requests across all tools, and not two overlapping pending requests for one tool. Different borrowers may overlap. **The limit counts only pending requests that start today (UTC) or later.** Declined, approved and returned requests do not count, and neither does a pending request whose start date is before today (UTC): it has expired and can no longer be approved. **An expired pending request can still appear as pending** in the borrower's list and in the owner's incoming list; approving it is refused.
 - My requests and Incoming requests read at most 200 rows. Admin lists read at most 200 rows, newest first; the admin page says when a list was cut short, and there is no paging yet.
 - An inbound body is at most 16384 bytes and 32 levels deep.
+
+## Authentication and authorization (current scope)
+
+- Sign-in is Clerk. Convex trusts one issuer (`CLERK_JWT_ISSUER_DOMAIN`, `https` only, audience `convex`); with it missing or not `https`, no token is accepted. `proxy.ts` and the layout only decide where a visitor goes; they are not authorization. Convex authenticates every protected function.
+- **The real Clerk sign-in journeys have not been run.** No Clerk instance has been claimed by the owner and there are no test users. What is covered: view unit tests, the signed-out browser journeys and the redirect of every protected route. The signed-in journeys (`npm run test:e2e:clerk`: sign-in, navigation, the `/admin` refusal, skip links, 360 px and the admin list headings) fail with the missing setting names until the owner supplies a Clerk development instance and two test users. There is no test bypass in the app.
+- Admin is a server allowlist (`LENDLOOP_ADMIN_CLERK_IDS`), read on every call. An admin cannot decide or return requests they are not part of.
+
+## Known limits that affect safety
+
+- **Delivery is at least once, not exactly once.** Convex makes each outcome and each reminder unique; the same event can still be posted to n8n more than once after a lost answer.
+- **n8n answers `200` before the mock delivery.** Convex marks the event `sent` on that answer; if n8n stops before the write-back, there is no delivery record.
+- **One 09:00 UTC trigger and no catch-up run.** A day on which n8n is down gets no reminder later.
+- **Static data de-duplication in n8n is for the mock channel only**, is lost with a fresh n8n database and is not safe for concurrent runs.
+- **Admin lists, My requests and Incoming requests stop at 200 rows**, newest first, with no paging.
+- **Expired pending requests still show as pending** in the owner's incoming list; approval is refused.
+- Hash labels for neighbours and lenders are short and unsalted, so they are not a secret.
+- No rate limiting beyond the pending-request caps and the body size limit. See the [production note](production-note.md).
 
 ## Not covered here
 

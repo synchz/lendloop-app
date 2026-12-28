@@ -7,7 +7,7 @@
 - REQ-025: Integration requests are signed in both directions, with a replay window and event identity; secrets live only in the environment or the automation credential store.
 - REQ-033: Write-backs are idempotent: repeated identical commands return the prior outcome, conflicting reuse of a key is refused, and a retry after a timeout is safe.
 
-This task builds the foundation of the contract: the signed versioned HTTP transport, canonical JSON with shared golden vectors, minimal strict payloads, durable receipts and conflict rules for all four inbound paths. **It covers only part of these requirements.** The dispatcher, the overdue selection and the n8n workflows are separate tasks, and several criteria can only be closed there or by live checks; the table in [Acceptance criteria](#acceptance-criteria) says exactly which. It also applies Decision 0012, the pre-delivery pending-request limits.
+This task builds the foundation of the contract: the signed versioned HTTP transport, canonical JSON with shared golden vectors, minimal strict payloads, durable receipts and conflict rules for all four inbound paths. **It covers only part of these requirements.** The dispatcher, the overdue selection and the n8n workflows are separate tasks, and several criteria can only be closed there or by live checks; the table in [Acceptance criteria](#acceptance-criteria) says exactly which. It also applies the pre-delivery pending-request limits.
 
 ## Use cases
 
@@ -77,13 +77,13 @@ Exactly four `POST` routes: `/api/automation/v1/overdue/query`, `/reminders/writ
 
 New tables, all with strict validators: `automationReceipts` (index `by_operation_key` on operation and key; stores the SHA-256 of the canonical body, never the body), `overdueReminders` (index `by_request_date`, one reminder per loan per UTC day) and `automationFailures`. The internal mutation `automation:applyCommand` re-parses the command, looks the receipt up, then: first use applies and stores the receipt in one transaction (200); same key and body replays the stored outcome (200) with no second effect; same key with another body is 409 `IDEMPOTENCY_KEY_REUSED`; a distinct command that conflicts with recorded state is 409 `CALLBACK_STATE_CONFLICT` and stores nothing. `automation:overdueQuery` returns the contract page with no items.
 
-### Pending-request limits (Decision 0012, `convex/requests.ts`, `convex/domain/availability.ts`, `convex/domain/catalog.ts`)
+### Pending-request limits (`convex/requests.ts`, `convex/domain/availability.ts`, `convex/domain/catalog.ts`)
 
-`requests:create` reads the caller's own pending requests through the new index `by_borrower_status` (since TASK-QUALITY on `borrowerId`, `status` and `startDate`, so a pending request whose start date is before today, UTC, has expired and counts toward neither check) and refuses `DUPLICATE_PENDING_REQUEST` (same tool, overlapping inclusive range) or `PENDING_REQUEST_LIMIT_REACHED` (already `MAX_PENDING_REQUESTS_PER_BORROWER` = 10). The checks run after the existing ones, so earlier refusals (self-borrow, dates, overlap with an approved loan) keep their codes. Other borrowers' requests are never read. `requests:listMine` and `requests:listIncoming` now read at most `REQUEST_LIST_LIMIT` = 200 rows, newest first, with the same return shape. This answers the TASK-BORROW security review finding SEC-001.
+`requests:create` reads the caller's own pending requests through the new index `by_borrower_status` (since TASK-QUALITY on `borrowerId`, `status` and `startDate`, so a pending request whose start date is before today, UTC, has expired and counts toward neither check) and refuses `DUPLICATE_PENDING_REQUEST` (same tool, overlapping inclusive range) or `PENDING_REQUEST_LIMIT_REACHED` (already `MAX_PENDING_REQUESTS_PER_BORROWER` = 10). The checks run after the existing ones, so earlier refusals (self-borrow, dates, overlap with an approved loan) keep their codes. Other borrowers' requests are never read. `requests:listMine` and `requests:listIncoming` now read at most `REQUEST_LIST_LIMIT` = 200 rows, newest first, with the same return shape. This answers a security review finding on TASK-BORROW (one account could flood another's incoming list).
 
 ### Event tool name text rule (`convex/domain/events.ts`, `convex/domain/text.ts`)
 
-`validateEventPayload` now refuses control, line separator, lone surrogate and bidirectional characters in `toolName`, the same rule as a listing name (TASK-OUTBOX finding SEC-002). `hasControlCharacter` is exported from `text.ts` for it. Existing names, including emoji sequences with a joiner and a no-break space, are still accepted.
+`validateEventPayload` now refuses control, line separator, lone surrogate and bidirectional characters in `toolName`, the same rule as a listing name (a review finding on TASK-OUTBOX). `hasControlCharacter` is exported from `text.ts` for it. Existing names, including emoji sequences with a joiner and a no-break space, are still accepted.
 
 ### Test wiring and documents
 
@@ -127,7 +127,7 @@ Results are recorded by the checks run on the commit. Tests added or changed:
 
 Not run in this change and still to be recorded:
 
-- **Every check above was written without a shell and has not been run by the author.** The results must come from the verified run on the exact commit.
+- **The checks above were written without being run.** Results must come from a run on the exact commit.
 - **n8n runtime compatibility: done since, live.** On head `729fe66` (n8n 2.50.20, local Convex) n8n's own Code nodes signed and verified as the contract says: the live check passed 9 of 9 scenarios, and Convex accepted n8n's signed write-backs (see [TASK-WORKFLOWS](TASK-WORKFLOWS.md)). A literal signature vector from a reference implementation is still not pinned.
 - **Workflow export check: partly done.** The workflows hold no credential references at all (the secret is read from the n8n environment), the validator checks the exports, and an export round trip matched the committed files. Still manual: that the n8n execution data and logs hold no secret or personal data.
 - **The deployed secret:** the same value was set in the Convex deployment and in the environment of the n8n process (not an n8n credential) for the live runs, and signed round trips worked (the overdue run recorded 58 reminders). That it is set nowhere else stays a manual check.

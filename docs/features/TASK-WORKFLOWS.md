@@ -9,7 +9,7 @@
 - REQ-033: write-backs are idempotent and a retry after a timeout is safe.
 - REQ-041: the required workflow exports are in the repository, importable, free of secrets, and documented.
 
-This task builds the three exports (request notification, daily overdue, error handler), a static check for them, tests that run their Code nodes, and `n8n/README.md`. **It covers only part of these requirements.** The Convex side was built by earlier tasks. What needs a running n8n (import, export, execution, the schedule, the live round trip) is manual evidence for the coordinator. The results on head `729fe66` are recorded under Tests and evidence, with what was not run.
+This task builds the three exports (request notification, daily overdue, error handler), a static check for them, tests that run their Code nodes, and `n8n/README.md`. **It covers only part of these requirements.** The Convex side was built by earlier tasks. What needs a running n8n (import, export, execution, the schedule, the live round trip) is manual evidence. The results on commit `729fe66` are recorded under Tests and evidence, with what was not run.
 
 ## Use cases
 
@@ -63,7 +63,7 @@ What this task covers, honestly. "Automated" means a test or script that is part
 | REQ-025-AC4 | The secret and the address are read from `LENDLOOP_WEBHOOK_SECRET` and `LENDLOOP_CONVEX_SITE_URL` only, through `$env`. No credential objects are used. | **Deferred, manual:** that the secret is set in n8n's environment and nowhere else. |
 | REQ-025-AC5 | `npm run validate:workflows` fails on secret-looking values, populated Authorization headers, signature values, non-local URLs with credentials, pinned and static data. Automated, including broken copies. | The export round trip on n8n 2.50.20 matched id, name, nodes, connections, settings and pinData of the committed files for all three workflows. **Still open:** the validator was not run on the files an n8n export writes (an export carries `meta`, which holds an identifier derived from the instance; the validator now rejects an exported `meta` block or `instanceId`). |
 | REQ-030-AC1 | Unchanged (earlier tasks). | None. |
-| REQ-030-AC2 | Unchanged on the Convex side. The workflow accepts exactly the event the dispatcher sends (golden vector). | **Deferred, live (DEF-016):** one real signed delivery from Convex to n8n. |
+| REQ-030-AC2 | Unchanged on the Convex side. The workflow accepts exactly the event the dispatcher sends (golden vector). | **Deferred, live:** one real signed delivery from Convex to n8n. |
 | REQ-030-AC3 | Verification runs before any side effect and in the contract's order; a refusal has a stable code and does no delivery. Event schema is strict. Automated. | Live on `729fe66`: the live check passed 9 of 9 scenarios against n8n 2.50.20 (seven refusals, the valid event accepted, the repeat answered `duplicate`). |
 | REQ-030-AC4 | A mock notification is recorded (recipient role, event type, event id; no contact data). Nothing is sent. | The record is kept in static data and in the node output; there is deliberately no log line. **Owner decision** whether a log line of event id, type and role is wanted. A real channel needs a signed destination lookup that does not exist. |
 | REQ-030-AC5 | Write-back retry: network errors, timeouts, 429 and 500, 502, 503, 504, at most 3 tries; never a 4xx. Automated. | None known. |
@@ -77,9 +77,9 @@ What this task covers, honestly. "Automated" means a test or script that is part
 | REQ-032-AC1 | The dedicated error workflow exists and both workflows link to it. Automated (links, loop guard). | n8n ran the error workflow on a real failure (the valid event of the live check) and Convex stored the report on `729fe66`. **Not run:** the rebinding of the link after an import through the editor. |
 | REQ-032-AC2 | The report holds workflow id, execution id, event id when known, class, stable code and correlation id; Convex adds the time. Nothing else is copied. Automated, with planted values. | None known. |
 | REQ-032-AC3 | Transient and permanent codes are fixed in the sanitizer; the retry rule never retries a 4xx. | None known. |
-| REQ-032-AC4 | Inspection is in Convex (`admin:listDeliveryFailures`). | **Recovery is not built** (DEF-019, owner decision); unchanged by this task. |
+| REQ-032-AC4 | Inspection is in Convex (`admin:listDeliveryFailures`). | **Recovery is not built** (owner decision); unchanged by this task. |
 | REQ-032-AC5 | A failure ends the run as failed and is reported; a failed report ends the error run as failed. | The failed report is visible in n8n only while its execution record exists. |
-| REQ-033-AC1..AC4 | Write-backs carry a fixed key and body for the same command, so a retry after a timeout is a replay (tested); no second mock record on a repeat. | Live on `729fe66`: the repeat of the valid event was answered `duplicate`, and the same-day rerun 219 created no new reminder row. **Not run (DEF-016):** that the workflow de-duplicates on the key across an n8n restart. |
+| REQ-033-AC1..AC4 | Write-backs carry a fixed key and body for the same command, so a retry after a timeout is a replay (tested); no second mock record on a repeat. | Live on `729fe66`: the repeat of the valid event was answered `duplicate`, and the same-day rerun 219 created no new reminder row. **Not run:** that the workflow de-duplicates on the key across an n8n restart. |
 | REQ-041-AC1 | The three files are in `n8n/workflows/`. | None. |
 | REQ-041-AC2 | The files are valid JSON in n8n's export format with no secrets (automated). | Imported into n8n 2.50.20 and exported again: id, name, nodes, connections, settings and pinData matched for all three workflows (after the committed daily workflow was imported again). |
 | REQ-041-AC3 | [`n8n/README.md`](../../n8n/README.md): names, purpose, settings, credential setup (none, environment only), import and export, linking. | None. |
@@ -137,7 +137,7 @@ Every other use of the six replaced functions, and of `Error.captureStackTrace` 
 
 The valid event of the live check names a request that Convex does not know. n8n accepts it, Convex refuses the write-back (`404 EVENT_NOT_FOUND`), and the delivery node ended the run with `WRITEBACK_REJECTED <event id>`. The error workflow ran and Convex stored a failure report (an `automationFailures` row, error code `WORKFLOW_ERROR`). That is intended. But the static data of `LendLoopNotify01` was still empty afterwards, so the repeat was treated as new.
 
-When the coordinator sent a signed event whose outbox row exists in Convex (status `sent`), the run succeeded, static data then held the event (write-back done) and one mock record, and the same event sent again was answered `200 {"ok":true,"outcome":"duplicate"}`. So de-duplication works when the run ends well.
+When a signed event was sent whose outbox row exists in Convex (status `sent`), the run succeeded, static data then held the event (write-back done) and one mock record, and the same event sent again was answered `200 {"ok":true,"outcome":"duplicate"}`. So de-duplication works when the run ends well.
 
 **Cause.** The JavaScript task runner of n8n returns the changed static data only when the Code node finishes normally (in `@n8n/task-runner`, `staticData: workflow.staticData.__dataChanged ? workflow.staticData : undefined` is part of the result of a normal finish). **When the Code node throws, its static data changes are lost in n8n 2.50.20.** Every failed notification run ended by throwing in "Mock delivery and write-back" (`WRITEBACK_REJECTED`, `WRITEBACK_CONFLICT`, `WRITEBACK_RETRIES_EXHAUSTED`, `MOCK_DELIVERY_FAILED`, `AUTOMATION_NOT_CONFIGURED`), so the run forgot its event, and a later repeat of the same event was delivered again with a second mock record. The offline tests ran the node in plain Node, where the static data object is shared and a throw loses nothing, so they could not show it.
 
@@ -192,7 +192,7 @@ When the coordinator sent a signed event whose outbox row exists in Convex (stat
 
 ## Out of scope and known limits
 
-- **The author had no shell.** The checks and the live runs were done by the coordinator; the results are under [Tests and evidence](#tests-and-evidence). The changes made after the review of `729fe66` (the live script probes, the two overdue rules, the documents) were written without a shell and have not been run; they need the checks again on their own head.
+- **Later changes are unchecked.** The results are under [Tests and evidence](#tests-and-evidence). The changes made after the review of `729fe66` (the live script probes, the two overdue rules, the documents) have not been run; they need the checks again on their own commit.
 - **Unverified n8n 2.50.20 assumptions** (manual check 2 in `n8n/README.md`): `$env` and `require('crypto')` in the Code node with `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` and `NODE_FUNCTION_ALLOW_BUILTIN=crypto`; the option names `returnFullResponse`, `ignoreHttpStatusErrors` and `disableFollowRedirect` of `this.helpers.httpRequest`; `this.helpers.getBinaryDataBuffer`; the expression form of the Respond to Webhook body and status. (The error text n8n hands to the Error Trigger is no longer an assumption: it carries a ` [line N]` suffix, which the sanitizer now accepts.) If one of them differs, the node source is where to change it; the tests show which behaviour is wanted.
 - **`N8N_BLOCK_ENV_ACCESS_IN_NODE=false` exposes every environment variable to every Code node on that n8n.** Use an n8n that runs only LendLoop. n8n credentials cannot be used instead, because a Code node cannot read them and the HMAC is computed in the node.
 - **Static data is the only durable store available.** It is saved when an execution ends, for production runs only, and is not safe for concurrent executions. The static data changes of a Code node that throws are lost in n8n 2.50.20, so a node that changes static data must finish normally (see the defect above). Convex remains the authority, so the failure mode of a lost or racing entry is a second mock record, never a second recorded outcome. See `n8n/README.md`.
@@ -237,9 +237,9 @@ Tests added, in `tests/integration/workflows/` (picked up by `test:integration` 
 - Static data defect tests: see the list under the defect above (`request-notification.test.ts`, `structure.test.ts`, `daily-overdue.test.ts`, `validate-workflows.test.ts`).
 - `validate-workflows.test.ts`: the validator on the real exports (exit 0) and on more than 30 broken copies (exit non-zero, message, no value printed), and the live script's refusals (no secret, short secret, no address, non-loopback n8n, no n8n running).
 
-Results. The author had no shell; the results below are the coordinator's, on the heads named.
+Results, on the commits named.
 
-**Head `729fe66` (verification runs, n8n 2.50.20, local Convex):**
+**Commit `729fe66` (verification runs, n8n 2.50.20, local Convex):**
 
 - Run 1: the live check did not run, because `LENDLOOP_WEBHOOK_SECRET` was not set.
 - Run 2: the live check failed 2 of 9 scenarios. The future timestamp probe sat 301 seconds ahead; when a wall-clock second passed before n8n checked it, the difference was exactly 300 and the request was correctly accepted. The accepted request was a real delivery of the event that the valid scenario then sent, so the valid event came back as `duplicate`. A test defect, not a product defect. Fixed after this head: the probes sit 360 seconds outside the window and every negative scenario is its own event.
@@ -261,7 +261,7 @@ The changes after the review of `729fe66` (live script probes and request ids, t
 
 Not run, and why:
 
-- The checks on the head that carries the changes made after the review of `729fe66`: the author had no shell.
+- The checks on the head that carries the changes made after the review of `729fe66`: not run yet.
 - **Not run live:** static data across an n8n restart, a delivery sent by the Convex dispatcher itself, error link rebinding after an import through the editor, the 09:00 UTC firing, the execution data and log half of manual check 5 (no secret, signature, payload or address in the n8n execution data or logs), and the 409 and `final` paths of the overdue workflow. The other half of manual check 5 was done: the stored failure report on `729fe66` holds only the event id, the class `permanent` and the stable code `WRITEBACK_REJECTED`.
 - `npm run test:e2e`: not a script when this note was written; it is one since TASK-QUALITY (browser journeys that need no sign-in), and does not cover n8n.
 
@@ -269,8 +269,8 @@ Existing tests the new scripts touch: `tests/unit/repo-boundary.test.ts` require
 
 ## Follow-ups
 
-- Coordinator: optionally add `npm run validate:workflows` to `.github/workflows/ci.yml` (it needs no n8n). The root `README.md` already lists both scripts.
-- Coordinator: run the checks on the head with the post-review changes, run the live check again, and run the manual steps that are still open in `n8n/README.md` (static data across a restart, a dispatcher delivery, error link rebinding after an editor import, the 09:00 UTC firing).
-- Owner: whether the mock notification should write a log line (event id, type, role only); whether to build a signed destination lookup for a real channel; replay of exhausted events (unchanged, DEF-019).
+- Optionally add `npm run validate:workflows` to `.github/workflows/ci.yml` (it needs no n8n). The root `README.md` already lists both scripts.
+- Run the checks on the commit with the post-review changes, run the live check again, and run the manual steps that are still open in `n8n/README.md` (static data across a restart, a dispatcher delivery, error link rebinding after an editor import, the 09:00 UTC firing).
+- Owner: whether the mock notification should write a log line (event id, type, role only); whether to build a signed destination lookup for a real channel; replay of exhausted events (unchanged).
 - If a Code node in n8n 2.50.20 does not support one of the assumptions above, change the node and keep the tests.
 - Update the overdue row in [security and data minimization](../security-and-data-minimization.md) (outside this task's paths; carried from TASK-OVERDUE).

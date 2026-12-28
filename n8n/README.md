@@ -71,6 +71,10 @@ The Code nodes read the secret and the Convex address from n8n environment varia
 | `N8N_RUNNERS_TASK_TIMEOUT` | at least `300` (seconds) | One page of the overdue run has a time budget of 200 seconds. |
 | `GENERIC_TIMEZONE` and `TZ` | `UTC` | The workflows also set their own timezone to UTC, so the schedule is 09:00 UTC. |
 | `WEBHOOK_URL` | the public base address of this n8n | The Convex setting `N8N_WEBHOOK_URL` must be this n8n's origin (`https`, or `http` for loopback). |
+| `N8N_LISTEN_ADDRESS` and `N8N_HOST` | `127.0.0.1` for a local n8n | The editor and its first-run setup page listen on this machine only. Otherwise they are reachable from the local network, and whoever creates the owner account first can add Code nodes, which can read the whole environment, including the signing secret. Matches `docker-compose.yml`. |
+| `N8N_ENCRYPTION_KEY` | a random value you keep (name only here; never commit it) | n8n encrypts what it stores in its database with it. Set it once and keep it with the n8n data; a new key cannot read old data. Required by `docker-compose.yml`. |
+
+Create the n8n owner account right after the first start, before anything else reaches the editor.
 
 Setting `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` lets every Code node on that n8n read every environment variable. Use an n8n instance for LendLoop alone, and pass it only the variables it needs. Secret values go in the environment or a secret store of the host; never in the exports, in `.env.example` or in the repository. The variable names are in `.env.example`.
 
@@ -86,7 +90,7 @@ The Code nodes here therefore must not call those functions, or `Error.captureSt
 
 **What happened.** After the task runner fix, the live check against local n8n 2.50.20 and a local anonymous Convex passed 8 of 9 scenarios, among them "valid event is accepted" (`200`, `accepted`). One failed: "the same event again is a duplicate, with no second delivery" (the repeat was not answered as a duplicate within 10 seconds). The valid event of the live check names a request that Convex does not know. n8n accepts it, Convex refuses the write-back (`404 EVENT_NOT_FOUND`), the delivery node ended the run with `WRITEBACK_REJECTED <event id>`, the error workflow ran and Convex stored a failure report (with error code `WORKFLOW_ERROR`, not `WRITEBACK_REJECTED`: the sanitizer accepted only a message that is exactly a code and an id, and the message n8n handed to the error workflow was not of that shape; found later and fixed, see [The error text n8n hands to the error workflow](#the-error-text-n8n-hands-to-the-error-workflow-found-in-the-live-check)). The report itself is intended. But the static data of `LendLoopNotify01` stayed empty, so the repeat was treated as a new event and delivered again (a second mock record).
 
-**Cause.** The task runner returns the changed static data to n8n only when the Code node finishes normally. When the node ends with an error, **the static data changes of that node are lost in n8n 2.50.20.** The delivery node remembered the event in static data and then ended the run by throwing, for every failed run: `WRITEBACK_REJECTED`, `WRITEBACK_CONFLICT`, `WRITEBACK_RETRIES_EXHAUSTED`, `MOCK_DELIVERY_FAILED`, `AUTOMATION_NOT_CONFIGURED`. So a failed run forgot its event. The same event sent again after a run that ended well was answered `duplicate` (the coordinator checked this with a signed event whose outbox row exists in Convex: first `accepted`, then `duplicate`, static data holding the event with the write-back done and one mock record). The offline tests ran the node in plain Node, where a throwing node keeps what it changed in the object it was given, so they could not show this.
+**Cause.** The task runner returns the changed static data to n8n only when the Code node finishes normally. When the node ends with an error, **the static data changes of that node are lost in n8n 2.50.20.** The delivery node remembered the event in static data and then ended the run by throwing, for every failed run: `WRITEBACK_REJECTED`, `WRITEBACK_CONFLICT`, `WRITEBACK_RETRIES_EXHAUSTED`, `MOCK_DELIVERY_FAILED`, `AUTOMATION_NOT_CONFIGURED`. So a failed run forgot its event. The same event sent again after a run that ended well was answered `duplicate` (checked with a signed event whose outbox row exists in Convex: first `accepted`, then `duplicate`, static data holding the event with the write-back done and one mock record). The offline tests ran the node in plain Node, where a throwing node keeps what it changed in the object it was given, so they could not show this.
 
 **Fix.**
 
@@ -176,6 +180,31 @@ Ids can change on import. The CLI keeps the id in the file (and overwrites a wor
 
 Do not select the handler as the error workflow of itself or of anything it starts.
 
+## Setup order and recovery
+
+**Setup, from nothing.** There is no n8n credential to create. The setup is: (1) set the environment of the n8n process (see [Required n8n settings](#required-n8n-settings); values from your shell or secret store, names in `.env.example`); (2) start n8n and create the owner account right away (with `N8N_LISTEN_ADDRESS` and `N8N_HOST` set to `127.0.0.1`); (3) import the error handler, then the two others; (4) confirm the **Error workflow** setting of the two others is **LendLoop error handler**; (5) activate all three; (6) restart n8n if you activated from the CLI; (7) run `npm run validate:workflows` and, with the same `LENDLOOP_WEBHOOK_SECRET` and `LENDLOOP_CONVEX_SITE_URL` in the command's environment, `npm run test:integration:live`.
+
+**In the Docker Compose route** (written, **not run**; see the README) the same commands run inside the container, with the exports mounted at `/workflows`:
+
+```bash
+docker compose exec n8n n8n import:workflow --input=/workflows/error-handler.json
+docker compose exec n8n n8n import:workflow --input=/workflows/request-notification.json
+docker compose exec n8n n8n import:workflow --input=/workflows/daily-overdue.json
+docker compose restart n8n
+```
+
+**Recovery.**
+
+| Problem | What to do |
+| --- | --- |
+| Every request is refused with `AUTOMATION_NOT_CONFIGURED` | The secret is missing, shorter than 32 bytes, or `N8N_BLOCK_ENV_ACCESS_IN_NODE` is not `false`. Fix the n8n environment and restart n8n. |
+| Signature refusals after a change of secret | The value differs between the Convex deployment and n8n. Set both to the same value together. There is no second accepted secret. |
+| A workflow is missing, edited by hand or corrupted | Import the committed export again. The CLI keeps the id and overwrites a workflow with the same id. Then check the error workflow link and activate it. |
+| The error workflow link points at nothing after an import | Follow [Linking the error workflow](#linking-the-error-workflow). |
+| n8n was down at 09:00 UTC | There is no catch-up. The next day's run reminds about every loan overdue then. Do not run the schedule by hand to make up a missed day unless the reminder date is acceptable: the date is always the server's date. |
+| The n8n database was lost | Import the three exports again. The memory of handled events and reminders is gone, so a repeat of an old event can create a second mock record; Convex's receipts still keep every write-back and every reminder unique. |
+| Events stay `pending` in Convex | Check `N8N_WEBHOOK_URL` in the Convex deployment (https, or http for loopback) and that the workflow is active. Exhausted events are listed for an admin; replaying them is not built. |
+
 ## Mock behaviour
 
 Nothing is sent to a person. The "delivery" of a notification is a record: the recipient role, the event type and the event id, kept in the workflow's static data (the last 50). The "delivery" of a reminder is a record of the reminder key and a time. The reminder key is `<requestId>:<YYYY-MM-DD>`, so a reminder record does contain the request id and the reminder date. Neither kind of record holds a name, an address, a user reference or a tool name; the notification record holds no date. There is no console logging in any Code node by design (no data in logs). To watch a run, enable saving of execution data for it in n8n for a short time; the output of the delivery nodes is the event id, the outcome and the number of tries. A real channel would replace the mock step and look up contact details through a signed endpoint that returns only the one destination needed; that endpoint does not exist yet.
@@ -216,6 +245,7 @@ Convex is where uniqueness is enforced (outbox key, receipts, one reminder per l
 - **The de-duplication in static data is for the mock channel only.** It stops a second mock record. A real delivery channel would need its own idempotency at the provider; this memory is lost with a fresh n8n database and is not safe for concurrent runs.
 - **n8n answers `200` before the mock delivery.** Convex marks the event `sent` on that answer. If n8n stops between the answer and the write-back, the event is `sent` in Convex with no delivery record.
 - **One 09:00 UTC trigger and no catch-up run.** If n8n is down at 09:00 UTC, no run starts for that day and nothing runs the missed day later. The next day's run reminds about every loan that is overdue then.
+- **Delivery is at least once, not exactly once.** A lost answer or a retry can make Convex post, and n8n handle, the same event again. Convex keeps one outcome per event and one reminder per loan and UTC day; only the mock record can repeat.
 - **`N8N_BLOCK_ENV_ACCESS_IN_NODE=false` lets every Code node on that n8n read the whole environment.** Run n8n for LendLoop alone and pass it only the variables it needs.
 - **`Date.now()` inside a Convex query can be cached.** A query that reads the clock may return a result computed at an earlier time until its inputs change. The overdue selection therefore reads the clock in the HTTP action and passes the time in. The request lists (`requests:listMine`, `requests:listIncoming`) compute their overdue flag from the clock inside the query, so that flag can lag until the list is read again.
 

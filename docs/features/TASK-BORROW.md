@@ -50,7 +50,7 @@ This task covers the borrow lifecycle and its two views. It does not complete RE
 
 ## What was implemented
 
-### Decisions this task applies (Decision 0004 and the adopted defaults)
+### Decisions this task applies (the fixed admin powers and the adopted defaults)
 
 - **Admin powers are limited** to removing any listing, viewing all loans and marking a lender trusted. An admin does not approve or decline requests on tools they do not own and does not mark loans returned. So **only the tool owner decides a request, and only the borrower or the tool owner marks a loan returned.** An admin who is not a party is treated like any other unrelated user. This is how REQ-014-AC1 and REQ-015-AC1 read "subject to agreed admin powers" and "explicitly authorized admin": no admin is authorized for these steps.
 - **No cancellation and no expiry transition.** A pending request whose start date has passed stays pending; it can no longer be approved (`REQUEST_WINDOW_EXPIRED`) but the owner can still decline it.
