@@ -30,7 +30,7 @@ Choices stated here:
 
 - **Returned notifies the lender.** The state machine lets either the owner or the borrower mark a loan returned, and no domain document names a different recipient. The event therefore goes to the lender, the person waiting for the tool to come back. The recipient is fixed by event type. The helper does not know who made the call, so a lender who records the return themselves is still the recipient. A later task may suppress that case; it would not change this contract.
 - **No listing removal event.** Removing a listing is not a borrow request transition and no notification is defined for it, so no event type exists for it.
-- **No overdue event here.** Overdue reminders are defined by their own task.
+- **No overdue event here.** Overdue reminders are not outbox events. They are fetched with the signed [Overdue query](#overdue-query) and reported with the reminder write-back.
 
 ## Recipient
 
@@ -194,7 +194,7 @@ The outbound request, Convex to n8n, is `POST /webhook/lendloop/v1/events` on th
 
 Every body has `schemaVersion: 1` and an `eventId`. Every body is an allowlist: an unlisted key is refused, never dropped. Nothing in any body is an owner, role, trusted flag, availability or overdue status.
 
-- **Overdue query** `{ schemaVersion, eventId, limit (1..100), cursor? }`. `cursor` is 1 to 128 characters from `A-Z a-z 0-9 _ -`. Answer 200: `{ ok: true, schemaVersion: 1, reminderDateUtc, items, nextCursor }`. `reminderDateUtc` is the server's UTC date; n8n cannot choose it. In this version `items` is always empty and `nextCursor` null (see [What each task adds](#what-each-task-adds)). The query is read only, so it has no receipt.
+- **Overdue query** `{ schemaVersion, eventId, limit (1..100), cursor? }`. `cursor` is 1 to 128 characters from `A-Z a-z 0-9 _ -`. Answer 200: `{ ok: true, schemaVersion: 1, reminderDateUtc, items, nextCursor }`. `reminderDateUtc` is the server's UTC date; n8n cannot choose it. The items and the paging are described in [Overdue query](#overdue-query). The query is read only, so it has no receipt.
 - **Reminder write-back** `{ schemaVersion, eventId, idempotencyKey, requestId, reminderDateUtc, outcome, providerRef?, errorCode? }`. `outcome` is `sent`, `failed` or `skipped`; `failed` needs `errorCode`, `sent` has none, `skipped` has no `providerRef`. `providerRef` is 1 to 128 printable ASCII characters. `errorCode` is upper case ASCII, at most 64 characters.
 - **Event write-back** `{ schemaVersion, eventId, idempotencyKey, outcome, providerRef?, errorCode? }`. `eventId` is the outbox event the command is about; `idempotencyKey` identifies the command. `outcome` is `sent`, `failed` or `exhausted`; `sent` has no `errorCode`; `failed` and `exhausted` need one and have no `providerRef`.
 - **Failure report** `{ schemaVersion, eventId, idempotencyKey, failureClass, errorCode, workflowId?, executionId?, correlationId? }`. `failureClass` is `transient`, `permanent` or `unknown`. The optional ids are 1 to 128 characters from `A-Z a-z 0-9 _ -`. There is no message, payload or stack field.
@@ -233,7 +233,7 @@ The write-backs are applied by internal functions (`convex/automation.ts`) that 
 The same key under another operation is a separate command. The state rules in this version:
 
 - **Event write-back**: an outbox event in a terminal state (`sent` or `exhausted`) cannot be moved. A distinct command whose outcome differs from that state is `CALLBACK_STATE_CONFLICT`; one that agrees is accepted and changes nothing (a `sent` event may learn a provider reference it did not have, once). An unknown `eventId` is `EVENT_NOT_FOUND`. Events that are `pending` or `delivering` accept any outcome, and the outcome is applied to the row: see [The signed callback](#the-signed-callback).
-- **Reminder write-back**: one reminder per loan per UTC day, unique on `(requestId, reminderDateUtc)` in `overdueReminders`. The server derives overdue status itself: the request must exist (`REQUEST_NOT_FOUND`), be `approved` (or `returned` since) and have an end date before the reminder date. A returned loan is accepted only if its stored `returnedAt` is a finite integer and its UTC date is on or after the reminder date, so a loan returned on the reminder day is accepted; one returned earlier, or a returned row with no `returnedAt`, is `CALLBACK_STATE_CONFLICT`; a reminder dated after the server's UTC date is `INVALID_PAYLOAD`. A second reminder for the same loan and day under a different key is `CALLBACK_STATE_CONFLICT`.
+- **Reminder write-back**: one reminder per loan per UTC day, unique on `(requestId, reminderDateUtc)` in `overdueReminders`. The server derives overdue status itself: the request must exist (`REQUEST_NOT_FOUND`), be `approved` (or `returned` since) and have an end date before the reminder date. A returned loan is accepted only if its stored `returnedAt` is a finite integer and its UTC date is on or after the reminder date, so a loan returned on the reminder day is accepted; one returned earlier, or a returned row with no `returnedAt`, is `CALLBACK_STATE_CONFLICT`; a reminder dated after the server's UTC date is `INVALID_PAYLOAD`. A second reminder for the same loan and day under a different key is `CALLBACK_STATE_CONFLICT`, **whatever the first one's outcome**: a `failed` reminder is not superseded within its UTC day (see [Overdue query](#overdue-query), "A failed reminder"). The stored row carries `reminderKey`, derived by the server as `<requestId>:<reminderDateUtc>`; the `idempotencyKey` in the command is only the receipt key, and the workflow should send the item's `reminderKey` as that key.
 - **Failure report**: each distinct command stores one `automationFailures` row of ids and a stable error code. The `eventId` of the report is the outbox event it is about, so the report is found by event id (the admin listing joins on it). A report for an event the outbox does not know is still stored: nothing is dropped. A report never changes the outbox row.
 
 ### What each task adds
@@ -241,8 +241,51 @@ The same key under another operation is a separate command. The state rules in t
 This version (TASK-CONTRACT) is the foundation: transport, signing, canonical JSON, schemas, receipts and conflict rules for all four paths. The domain behaviour that plugs into `convex/automation.ts` without changing that foundation:
 
 - **TASK-DISPATCH** (done, see [Delivery](#delivery)): the dispatcher that posts outbox events to n8n with `signAutomationRequest`, leases, attempts and retry timing, and the real `events/writeback` effect (moving the outbox row to `sent`, `exhausted` or back to a retry), with an admin view of what was given up on. Not done there: the n8n workflows, a manual replay of an exhausted event, and any live run against n8n (a live run against a local stand-in receiver was done, see [Not in this version](#not-in-this-version)).
-- **TASK-OVERDUE**: the overdue selection behind `overdue/query` (today an empty page), the 09:00 UTC cron, and the retry policy for a reminder that failed (today any second reminder for the same loan and day is a conflict).
+- **TASK-OVERDUE** (done, see [Overdue query](#overdue-query)): the overdue selection behind `overdue/query`, the UTC day key and the reminder key, and the decision that a failed reminder is not retried within its UTC day. Not done there: the 09:00 UTC schedule and the n8n reminder workflow (workflow tasks), and any live run.
 - **n8n workflow tasks**: the exported workflows. Before they are built, the n8n Code node must be shown to run the same canonical JSON, SHA-256 and HMAC against `golden-vectors.json`. That check, and the check that exports hold credential references only, are not done here.
+
+## Overdue query
+
+`POST /api/automation/v1/overdue/query` tells the automation service which loans to remind a borrower about. Convex decides; n8n only asks for a page. The body holds a page size and an optional cursor and nothing else: it cannot carry a date, an overdue flag, a status or an owner (an unlisted key is refused), and `reminderDateUtc` in the answer is the server's UTC date. The selection is read only and writes no row.
+
+### Which loans
+
+A loan is overdue when its request is `approved` and its `endDate` is before the server's UTC date. It becomes overdue at 00:00:00.000Z on the calendar day after `endDate`, so a loan due today is not overdue until midnight UTC. A `returned` loan is never overdue; `pending` and `declined` requests were never loans. A loan that already has a row in `overdueReminders` for today's `reminderDateUtc` is left out, whatever that reminder's outcome (`sent`, `failed` or `skipped`). A reminder from an earlier day does not leave it out: the loan is offered again every day it stays out.
+
+### Items
+
+Each item is exactly these five fields and nothing else:
+
+| Field | Value |
+| --- | --- |
+| `reminderKey` | `<requestId>:<reminderDateUtc>`. The deterministic idempotency key: the same loan on the same UTC day always has the same key, and a new day has a new one. |
+| `requestId` | The borrow request (loan) id. |
+| `toolName` | The tool name snapshot taken when the request was made. Control, line separator, lone surrogate and bidirectional characters are removed (the set a listing name and an event refuse), the text is normalized to NFC and cut to 80 code points. A name with nothing left becomes `Tool`, so a loan is never dropped because of its name. |
+| `endDate` | The due date, `YYYY-MM-DD`, UTC, inclusive. |
+| `recipientUserId` | The borrower's user reference: the same id an event uses as its recipient. It is a reference, never contact data. |
+
+No lender reference, tool id, email address, phone number, address or full user, tool or request document is in an item. The delivery side looks contact details up through a signed endpoint when it needs them, as for events.
+
+### Order and paging
+
+The order is `endDate` ascending, then creation order, from the index `by_status_endDate` on `borrowRequests` (`status`, `endDate`, then creation time). It does not change while nothing changes, so pages neither skip nor repeat a loan.
+
+- `limit` is 1 to 100.
+- `nextCursor` is `null` on the last page. Otherwise it is an opaque token: `c1_` and the id of the last loan the page looked at, written as lower case hex, 1 to 128 characters from `A-Z a-z 0-9 _ -`. The position is read from the stored request, not from the token, so a loan that is returned or reminded between two pages does not break the cursor and no other loan is skipped. A loan that becomes overdue after the cursor passed its place is not offered on that walk and is offered on the next run.
+- One page reads at most **200** loans. When many were already reminded today, a page can hold **fewer items than `limit`, even none, and still carry a cursor**. The caller keeps asking until `nextCursor` is `null` and must not treat a short page as the end. A page that ends exactly at the last loan has no cursor; a set that is an exact multiple of the scan size may end with one empty page.
+- A cursor this server did not make, one that names no borrow request, or one whose request no longer exists is `400 INVALID_PAYLOAD` (the contract's code for a malformed field). A page size outside 1 to 100 is refused the same way. Nothing is echoed.
+
+### Reservation
+
+There is no separate reservation row or state. The query is read only, so listing a loan reserves nothing. The reservation point is the reminder write-back, which already does what a reservation would do: it rechecks the stored request at that moment (the loan must still be `approved`, or `returned` on or after the reminder day, and overdue on the reminder date), and it records one row per `(requestId, reminderDateUtc)`, so a second reminder for the same loan and day is `CALLBACK_STATE_CONFLICT` and a repeated command is answered from its receipt. A loan returned between the query and the write-back is therefore refused at the write-back. The one thing a reservation could add is stopping two overlapping workflow runs from both *sending* before either writes back; that needs a lease and an expiry, a new state with its own failure modes, and is left as a follow-up if the workflow needs it. With one scheduled run a day it does not arise. Until then a workflow must not run twice at once.
+
+### A failed reminder
+
+A reminder that was reported `failed` is recorded and counts as the reminder for that loan and day: the loan is not offered again the same UTC day and a second write-back for it is `CALLBACK_STATE_CONFLICT`. It is offered again the next UTC day, while it is still out. This is the smallest rule that keeps one record per loan per day and never sends a loan more than one reminder a day. An operator can see the failure in the stored row (`outcome` `failed`, `errorCode`). A same-day retry of a failed send would need the failed row to be superseded by a new key; that is not built and is an owner decision (it changes the "one reminder per loan per day" rule).
+
+### Clock
+
+The query and the write-back read the server clock once per call. The rules that decide the date and the overdue status (`convex/domain/overdue.ts`) take the time as an argument, so tests run them at fixed instants.
 
 ## Delivery
 
@@ -327,7 +370,8 @@ Every successful callback answers `{ "ok": true, "outcome": "accepted" }`. Since
 
 - The n8n workflows, and any live delivery to n8n. The dispatcher was checked by automated tests against a mocked `fetch` and in a live local Convex run against a local stand-in receiver (not n8n) that verified the signature independently: a delivery, a 503 retry that then succeeded, a permanent 400 exhausted at attempt 1, and the admin failure list. Lease recovery, exhaustion after five attempts and the signed callback are covered by automated tests only; they have not been run live.
 - A manual replay of an exhausted event.
-- Overdue reminder events, the overdue selection and the cron that creates them.
+- The 09:00 UTC schedule, the n8n reminder workflow and any live run of the overdue query or the reminder write-back. (The overdue selection is built, see [Overdue query](#overdue-query).)
+- A same-day retry of a failed reminder, and a reservation lease between two overlapping workflow runs.
 - Any user-facing notification text.
 
 See also [security and data minimization](security-and-data-minimization.md) and [TASK-CONTRACT](features/TASK-CONTRACT.md).

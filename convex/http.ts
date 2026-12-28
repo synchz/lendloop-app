@@ -2,7 +2,7 @@ import { httpActionGeneric, httpRouter, makeFunctionReference } from "convex/ser
 import type { GenericActionCtx, GenericDataModel } from "convex/server";
 import type { ObjectType } from "convex/values";
 
-import type { AutomationResult, OverdueQueryPage } from "./automation";
+import type { AutomationResult, OverdueQueryResult } from "./automation";
 import {
   AUTOMATION_PATHS,
   automationCodeFor,
@@ -43,7 +43,7 @@ const applyCommandRef = makeFunctionReference<
   AutomationResult
 >("automation:applyCommand");
 
-const overdueQueryRef = makeFunctionReference<"query", ObjectType<typeof overdueQueryArgs>, OverdueQueryPage>(
+const overdueQueryRef = makeFunctionReference<"query", ObjectType<typeof overdueQueryArgs>, OverdueQueryResult>(
   "automation:overdueQuery",
 );
 
@@ -118,11 +118,14 @@ http.route({
   handler: signedRoute(AUTOMATION_PATHS.overdueQuery, async (ctx, verified) => {
     const query = parseOverdueQuery(verified.body);
     if (!query.ok) return errorResponse(query.code);
-    const page = await ctx.runQuery(overdueQueryRef, {
+    // Only the page size and the cursor are passed on: the date, the overdue
+    // status and the selection are the server's.
+    const result = await ctx.runQuery(overdueQueryRef, {
       limit: query.value.limit,
       ...(query.value.cursor === undefined ? {} : { cursor: query.value.cursor }),
     });
-    return jsonResponse(200, { ok: true, ...page });
+    if (!result.ok) return errorResponse(result.code);
+    return jsonResponse(200, { ok: true, ...result.page });
   }),
 });
 
