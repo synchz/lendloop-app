@@ -5,3 +5,4 @@ One note per task. Each note uses the same sections: Requirement, Use cases, Acc
 | Task | Note |
 | --- | --- |
 | TASK-SETUP | [Project setup](TASK-SETUP-setup.md) |
+| TASK-IDENTITY | [Sign-in and identity](TASK-IDENTITY-identity.md) |

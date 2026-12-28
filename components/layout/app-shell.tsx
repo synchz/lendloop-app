@@ -1,0 +1,21 @@
+import { UserButton } from "@clerk/nextjs";
+import type { ReactNode } from "react";
+
+import { PRODUCT_NAME } from "@/lib/brand";
+
+/** Signed-in frame: landmarks, a skip link and the account menu. */
+export function AppShell({ children }: { children: ReactNode }) {
+  return (
+    <>
+      <a href="#main-content">Skip to main content</a>
+      <header>
+        <p>{PRODUCT_NAME}</p>
+        <nav aria-label="Primary">
+          <a href="/dashboard">Dashboard</a>
+        </nav>
+        <UserButton />
+      </header>
+      <main id="main-content">{children}</main>
+    </>
+  );
+}
