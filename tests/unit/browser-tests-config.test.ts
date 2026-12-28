@@ -28,9 +28,14 @@ const CLERK_SETTINGS = [
   "NEXT_PUBLIC_CONVEX_URL",
   "LENDLOOP_E2E_USER_EMAIL",
   "LENDLOOP_E2E_USER_PASSWORD",
+  "LENDLOOP_E2E_OWNER_EMAIL",
+  "LENDLOOP_E2E_OWNER_PASSWORD",
   "LENDLOOP_E2E_ADMIN_EMAIL",
   "LENDLOOP_E2E_ADMIN_PASSWORD",
 ];
+
+// Every file of the real Clerk journeys: the specs and their support module.
+const CLERK_FILES = filesUnder("tests/e2e/clerk").filter((file) => file.endsWith(".ts"));
 
 function runClerkScript(settings: Record<string, string>) {
   const env: NodeJS.ProcessEnv = { ...process.env };
@@ -112,7 +117,8 @@ describe("playwright.config.ts", () => {
   });
 
   it("has no test bypass: no testing token, no stored session, no header or cookie that signs a visitor in", () => {
-    for (const file of ["playwright.config.ts", "tests/e2e/clerk/journeys.spec.ts", "scripts/e2e-clerk.mjs"]) {
+    expect(CLERK_FILES).toContain("tests/e2e/clerk/journeys.spec.ts");
+    for (const file of ["playwright.config.ts", "scripts/e2e-clerk.mjs", ...CLERK_FILES]) {
       expect(read(file), file).not.toMatch(/testing[-_ ]?token|__clerk_testing|storageState|addCookies|setExtraHTTPHeaders/i);
     }
   });
@@ -171,16 +177,38 @@ describe("npm run test:e2e:clerk without settings", () => {
 });
 
 describe("the real Clerk journeys read their credentials from the environment only", () => {
-  const spec = read("tests/e2e/clerk/journeys.spec.ts");
+  const sources = CLERK_FILES.map((file) => ({ file, text: read(file) }));
 
-  it("uses only the settings the entry point checks", () => {
-    const used = new Set([...spec.matchAll(/"(LENDLOOP_E2E_[A-Z_]+)"/g)].map((match) => match[1]));
+  it("uses only the settings the entry point checks, and every test user setting is used", () => {
+    const used = new Set(
+      sources.flatMap(({ text }) => [...text.matchAll(/"(LENDLOOP_E2E_[A-Z_]+)"/g)].map((match) => match[1])),
+    );
     expect(used.size).toBeGreaterThan(0);
     for (const name of used) expect(CLERK_SETTINGS, name).toContain(name);
+    for (const name of CLERK_SETTINGS.filter((setting) => setting.startsWith("LENDLOOP_E2E_"))) {
+      expect(used, name).toContain(name);
+    }
   });
 
   it("holds no literal address or credential", () => {
-    expect(spec).not.toMatch(/@[a-z0-9-]+\.[a-z]{2,}/i);
-    expect(spec).not.toMatch(/fill\(\s*["'`]/);
+    for (const { file, text } of sources) {
+      expect(text, file).not.toMatch(/@[a-z0-9-]+\.[a-z]{2,}/i);
+      expect(text, file).not.toMatch(/fill\(\s*["'`]/);
+    }
+  });
+
+  it("never prints a setting: no console output and no setting value in a step title or message", () => {
+    for (const { file, text } of sources) {
+      expect(text, file).not.toMatch(/console\.|process\.stdout|process\.stderr|test\.info\(\)\.annotations/);
+      expect(text, file).not.toMatch(/\$\{\s*process\.env/);
+    }
+  });
+
+  it("names a missing setting in the failure, and never skips", () => {
+    const support = read("tests/e2e/clerk/support.ts");
+    expect(support).toMatch(/throw new Error\(`\$\{name\} is not set/);
+    for (const { file, text } of sources) {
+      expect(text, file).not.toMatch(/test\.skip|test\.fixme|\.skip\(|testInfo\.skip/);
+    }
   });
 });

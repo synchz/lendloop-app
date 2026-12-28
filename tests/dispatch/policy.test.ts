@@ -248,7 +248,7 @@ describe("the webhook address", () => {
   });
 });
 
-// Decision 0014: https everywhere, and http only for the local machine.
+// The rule: https everywhere, and http only for the local machine.
 describe("the webhook address: http is for loopback only", () => {
   it.each([
     ["http://localhost", "http://localhost/webhook/lendloop/v1/events"],

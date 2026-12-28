@@ -281,7 +281,7 @@ describe("REQ-014-AC3/AC4 / REQ-020-AC3: approval rechecks overlap atomically", 
     await expect(w.lender.mutation(anyApi.requests.approve, { requestId: first })).resolves.toBeNull();
   });
 
-  it("concurrent approvals of overlapping requests: exactly one succeeds, the other gets DATE_OVERLAP", async () => {
+  it("two approvals of overlapping requests in turn: exactly one succeeds, the other gets DATE_OVERLAP", async () => {
     const { w, first, second } = await twoOverlapping();
     const results = await Promise.allSettled([
       w.lender.mutation(anyApi.requests.approve, { requestId: first }),
@@ -299,14 +299,14 @@ describe("REQ-014-AC3/AC4 / REQ-020-AC3: approval rechecks overlap atomically", 
     expect((await outboxRows(w.t)).filter((r) => r.eventType === "borrow_request.approved")).toHaveLength(1);
   });
 
-  it("many concurrent approvals over one range leave exactly one approved loan", async () => {
+  it("many approvals over one range sent in turn leave exactly one approved loan", async () => {
     const w = setup();
     await registerAll(w);
     const toolId = await listTool(w);
     const ids = [];
     for (let day = 10; day <= 14; day += 1) {
-      // One borrower may not hold overlapping pending requests on a tool
-      // (Decision 0012), so the overlapping pending rows are seeded directly.
+      // One borrower may not hold overlapping pending requests on a tool,
+      // so the overlapping pending rows are seeded directly.
       const borrower = day % 2 === 0 ? BORROWER : NEIGHBOUR;
       ids.push(await seedRequest(w, toolId, { status: "pending", startDate: `2027-01-${day}`, endDate: "2027-01-15", borrower }));
     }
@@ -322,7 +322,7 @@ describe("REQ-014-AC3/AC4 / REQ-020-AC3: approval rechecks overlap atomically", 
     expect((await outboxRows(w.t)).filter((r) => r.eventType === "borrow_request.approved")).toHaveLength(1);
   });
 
-  it("concurrent approval of the same request succeeds once and writes one event", async () => {
+  it("two approvals of the same request in turn: it succeeds once and writes one event", async () => {
     const { w, requestId } = await world();
     const results = await Promise.allSettled([
       w.lender.mutation(anyApi.requests.approve, { requestId }),
@@ -334,7 +334,7 @@ describe("REQ-014-AC3/AC4 / REQ-020-AC3: approval rechecks overlap atomically", 
     expect((await outboxRows(w.t)).filter((r) => r.eventType === "borrow_request.approved")).toHaveLength(1);
   });
 
-  it("concurrent approve and decline of one request: one wins, the other is refused", async () => {
+  it("an approve and a decline of one request in turn: one wins, the other is refused", async () => {
     const { w, requestId } = await world();
     const results = await Promise.allSettled([
       w.lender.mutation(anyApi.requests.approve, { requestId }),

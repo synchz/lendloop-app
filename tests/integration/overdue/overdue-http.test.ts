@@ -169,7 +169,7 @@ describe("REQ-031-AC2: the signed query returns only currently overdue, unreturn
     expect(after.body.items.map((item) => item.reminderKey)).toEqual([`${id}:${TOMORROW}`]);
   });
 
-  // Changed on purpose by Decision 0017 (SEC-009): this test used to send the same query
+  // Changed on purpose when the query became idempotent by event id: this test used to send the same query
   // twice (same event id, same body) and expect the second answer to be []. The query is
   // now idempotent by event id, so an identical repeat is a retry and gets the stored
   // page back. A different question, a new event id, while the reservation holds is the
@@ -294,7 +294,7 @@ describe("REQ-031-AC6: the signed query reserves the loans it returns", () => {
   });
 });
 
-describe("REQ-031-AC5, AC6 (Decision 0017): the overdue query is idempotent by event id", () => {
+describe("REQ-031-AC5, AC6: the overdue query is idempotent by event id", () => {
   const retryId = "evt_retry_1";
 
   // The same signed body sent again at the current clock, as a retry would: a new

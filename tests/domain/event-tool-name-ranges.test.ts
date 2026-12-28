@@ -4,8 +4,8 @@ import { buildEventPayload, validateEventPayload } from "../../convex/domain/eve
 
 /*
  * The event contract refuses control and bidirectional characters in the tool
- * name, checked range by range with the neighbours on each side (TASK-OUTBOX
- * SEC-002). Pure functions, fixed inputs.
+ * name, checked range by range with the neighbours on each side. Pure functions,
+ * fixed inputs.
  */
 
 const REFUSED = { ok: false, code: "VALIDATION_ERROR" };

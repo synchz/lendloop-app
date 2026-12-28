@@ -52,7 +52,7 @@ import type schema from "./schema";
  *   is not the tool owner. The tool must be active; the dates must pass
  *   validateRequestDates; the range must not overlap an approved, unreturned
  *   loan of the tool (future ones included). Pending requests do not reserve the
- *   tool. Pending-request limits (Decision 0012), read from the caller's own open
+ *   tool. Pending-request limits per borrower, read from the caller's own open
  *   requests in the same mutation: a second pending request for the same tool
  *   with an overlapping range is DUPLICATE_PENDING_REQUEST, and a caller who
  *   already holds LIMITS.MAX_PENDING_REQUESTS_PER_BORROWER pending requests gets

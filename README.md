@@ -32,7 +32,7 @@ All commands from the repository root.
 
 1. **Install.** `npm ci`
 2. **Environment file.** `cp .env.example .env.local` and fill in only the names whose "Where it is set" column says web app. Leave the Convex deployment, n8n and browser-test names empty in `.env.local`: the signing secret and the n8n encryption key must not go into the web app's env file. `.env.local` is ignored by git; never commit values. The names are listed in [Environment variable names](#environment-variable-names).
-3. **Local Convex.** Run `npx convex dev`. When it asks, choose the local deployment that needs no account. It prints the deployment URL (put it in `NEXT_PUBLIC_CONVEX_URL`) and the HTTP actions address (put it in `LENDLOOP_CONVEX_SITE_URL`). Keep it running; it pushes `convex/` as you edit.
+3. **Local Convex.** Run `npx convex dev`. When it asks, choose the local deployment that needs no account. It prints the deployment URL (put it in `NEXT_PUBLIC_CONVEX_URL` in `.env.local`) and the HTTP actions address. Keep the HTTP actions address for `LENDLOOP_CONVEX_SITE_URL`, which is set in the environment of the n8n process (step 6) and in the environment of the live check command (`npm run test:integration:live`), **not** in `.env.local`. Keep `npx convex dev` running; it pushes `convex/` as you edit.
 4. **Backend settings in the Convex deployment** (not in `.env.local`). Use `npx convex env set <NAME> <value>` for `LENDLOOP_WEBHOOK_SECRET` (random, at least 32 bytes), `N8N_WEBHOOK_URL` (`http://127.0.0.1:5678` for a local n8n), `LENDLOOP_ADMIN_CLERK_IDS` (your Clerk user ID, once you have one) and `CLERK_JWT_ISSUER_DOMAIN`.
    **Warning:** a value typed on the command line can stay in your shell history and be visible in the process list while the command runs. For the signing secret, avoid typing it inline: read it from a prompt or a file into a shell variable that is not exported and not echoed, then pass the variable, for example `read -rs LENDLOOP_SECRET` followed by `npx convex env set LENDLOOP_WEBHOOK_SECRET "$LENDLOOP_SECRET"`. The variable expands in your shell, so the value is still passed as an argument and can show in the process list for a moment; it stays out of the history. Check `npx convex env set --help` for an option that reads from a file or from standard input before relying on one. The Convex dashboard (Settings, Environment Variables) is another way that never puts the value on a command line.
 5. **Clerk development instance.** Create an application in the Clerk dashboard (free), enable email sign-in, create a JWT template named `convex` as Clerk's Convex guide describes, and copy the publishable key and secret key into `.env.local`. Put the template's issuer domain in `CLERK_JWT_ISSUER_DOMAIN` in the Convex deployment (step 4); only the Convex deployment reads it (`convex/auth.config.ts`). A copy in `.env.local` is optional. Without Clerk keys the app still runs, but every protected route sends the visitor to a sign-in page that says sign-in is not available.
@@ -45,7 +45,7 @@ All commands from the repository root.
    Then open the editor (`http://127.0.0.1:5678`), check each of the two main workflows names **LendLoop error handler** under Settings, then activate all three. Details, recovery and the rebinding steps are in [n8n/README.md](n8n/README.md).
 7. **Run the app.** `npm run dev`, then open `http://localhost:3000`.
 
-Sign-in note: **the real Clerk sign-in journeys have not been run.** No Clerk instance has been claimed by the owner and there are no test users, so Route A steps 5 and 7 as a signed-in user are documented, not verified. The signed-out pages, the redirects of protected routes and the accessibility checks have been run (see [Tests and checks](#tests-and-checks)).
+Sign-in note: the real Clerk sign-in journeys (`npm run test:e2e:clerk`) run against a Clerk development instance with three synthetic test users. They were extended to cover listings, a two-user request, approval, decline and return, the admin page, sign-out, the keyboard and axe on the signed-in pages; **their result is recorded by the coordinator, not here.** On a new device Clerk asks for an email verification code after the password; for test addresses of a development instance (`+clerk_test`) the journeys type Clerk's documented fixed test code. The signed-out pages, the redirects of protected routes and the accessibility checks of the signed-out pages have been run (see [Tests and checks](#tests-and-checks)).
 
 ## Route B: Docker Compose for reviewers (written, **not run**)
 
@@ -96,7 +96,7 @@ Names only. [.env.example](.env.example) is the list to copy; set values locally
 | `LENDLOOP_ADMIN_CLERK_IDS` | Convex deployment | Comma-separated admin allowlist |
 | `N8N_WEBHOOK_URL` | Convex deployment | n8n address events are posted to; `https`, or `http` for a loopback host only |
 | `LENDLOOP_WEBHOOK_SECRET` | Convex deployment and n8n environment, **not** the web app | Shared signing secret, at least 32 bytes (UTF-8). Shorter or unset: every automation request is refused |
-| `LENDLOOP_E2E_USER_EMAIL`, `LENDLOOP_E2E_USER_PASSWORD`, `LENDLOOP_E2E_ADMIN_EMAIL`, `LENDLOOP_E2E_ADMIN_PASSWORD` | the environment of `test:e2e:clerk` only | Clerk development test users |
+| `LENDLOOP_E2E_USER_EMAIL`, `LENDLOOP_E2E_USER_PASSWORD`, `LENDLOOP_E2E_OWNER_EMAIL`, `LENDLOOP_E2E_OWNER_PASSWORD`, `LENDLOOP_E2E_ADMIN_EMAIL`, `LENDLOOP_E2E_ADMIN_PASSWORD` | the environment of `test:e2e:clerk` only (never passed to the app server) | Clerk development test users: an ordinary user (the borrower), a second ordinary user who owns listings, and an admin |
 | `LENDLOOP_LIVE_N8N_URL` | the environment of `test:integration:live` | n8n address for the live check; default `http://127.0.0.1:5678`, loopback only |
 
 The n8n process settings are set in the environment of the n8n process and are listed, with their purpose, in [n8n/README.md](n8n/README.md#required-n8n-settings) and in `.env.example`:
@@ -124,7 +124,7 @@ The n8n process settings are set in the environment of the n8n process and are l
 | `npm run test:integration:live` | Signed requests to a running local n8n: seven refusals, one valid event, then the repeat answered `duplicate` | local n8n 2.50.20 with the three workflows active; `LENDLOOP_WEBHOOK_SECRET` and `LENDLOOP_CONVEX_SITE_URL` in n8n and in the command's environment; local Convex. Exits 1 and names the missing prerequisite; never skips |
 | `npm run test:e2e` | Browser journeys that need no sign-in | Chrome; builds and starts the app on a free port with every Clerk and Convex setting forced empty |
 | `npm run test:a11y` | axe-core (WCAG 2.0 and 2.1 A and AA), labels, focus, live status | Chrome; builds the app |
-| `npm run test:e2e:clerk` | Real Clerk sign-in journeys: sign-in, navigation, the `/admin` refusal, skip links, 360 px and the admin list headings | Clerk development instance, Convex deployment, two test users (names above). Exits 1 and names the missing settings; never skips. **Not run to completion: no Clerk instance or test users exist.** |
+| `npm run test:e2e:clerk` | Real Clerk sign-in journeys: sign-in, navigation, the `/admin` refusal, skip links, 360 px; listings (add, browse, filter, edit, remove); two users (request, approve, decline, return, both scoped views); the admin lists and the trusted-lender mark; sign-out; keyboard and axe on the signed-in pages | Clerk development instance, Convex deployment, three test users (names above). Exits 1 and names the missing settings; never skips. The result is recorded by the coordinator. |
 | `npm run build` | Production build | nothing |
 
 CI (`.github/workflows/ci.yml`) runs install, lint, typecheck, unit, Convex tests and build. It does not run the browser, live or Clerk checks.
@@ -135,7 +135,7 @@ The last full results are those on commit `a973859`, not on the commit that adds
 
 ### Not run
 
-- Real Clerk sign-in journeys, and an axe or keyboard pass on the signed-in pages (no Clerk instance, no test users).
+- Real Clerk sign-in journeys, including the axe and keyboard pass on the signed-in pages: not part of the results above. They need the real settings; the coordinator runs them and records the result.
 - The Docker Compose route (no Docker on the host).
 - The 09:00 UTC firing of the schedule (run by hand with a temporary every-minute schedule in a local n8n only).
 - A delivery sent by the Convex dispatcher itself to n8n, static data across an n8n restart, and error workflow rebinding after an editor import.

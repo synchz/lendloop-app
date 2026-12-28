@@ -176,7 +176,7 @@ describe("the same key with another body is 409 IDEMPOTENCY_KEY_REUSED", () => {
     expect(await answer(postSigned(t, PATHS.failures, failureBody()))).toEqual(first);
   });
 
-  it("concurrent commands that share a key but differ: exactly one is applied, the other is 409", async () => {
+  it("two commands in turn that share a key but differ: exactly one is applied, the other is 409", async () => {
     const t = makeTest();
     const results = await Promise.all([
       answer(postSigned(t, PATHS.failures, failureBody({ errorCode: "FIRST_CODE" }))),

@@ -22,7 +22,7 @@ export const ERROR_CODES = {
   DATE_OVERLAP: "DATE_OVERLAP",
   OVERDUE_LOAN_BLOCKING: "OVERDUE_LOAN_BLOCKING",
   REQUEST_WINDOW_EXPIRED: "REQUEST_WINDOW_EXPIRED",
-  // Pending-request limits (Decision 0012).
+  // Pending-request limits per borrower.
   DUPLICATE_PENDING_REQUEST: "DUPLICATE_PENDING_REQUEST",
   PENDING_REQUEST_LIMIT_REACHED: "PENDING_REQUEST_LIMIT_REACHED",
   // Automation contract v1 (signed HTTP endpoints). These are the only codes an

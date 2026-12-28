@@ -213,7 +213,7 @@ describe("REQ-015-AC4: a repeated return is idempotent", () => {
     expect((await outboxRows(w.t)).filter((r) => r.eventType === "borrow_request.returned")).toHaveLength(1);
   });
 
-  it("concurrent returns by both parties: one performs it, the other sees it already returned", async () => {
+  it("returns by both parties in turn: one performs it, the other sees it already returned", async () => {
     const { w, requestId } = await approvedLoan();
     const results = await Promise.allSettled([
       w.borrower.mutation(anyApi.loans.markReturned, { requestId }),

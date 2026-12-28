@@ -141,6 +141,8 @@ function Ready({
                 <p>
                   <ReturnLoanButton
                     toolName={request.toolName}
+                    startDate={request.startDate}
+                    endDate={request.endDate}
                     busy={busy}
                     onReturn={() => void actions.markReturned(request.id)}
                   />

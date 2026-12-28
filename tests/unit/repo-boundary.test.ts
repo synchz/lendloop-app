@@ -333,6 +333,14 @@ describe("REQ-040-AC3: no logs, local files or secret-shaped values are committe
     expect(TRACKED_FILES).not.toContain(".claude/settings.local.json");
   });
 
+  it("tracks no local tool guidance files: no CLAUDE.md, no AGENTS.md and nothing under .claude/", () => {
+    const offenders = TRACKED_FILES.filter((f) => {
+      const name = f.split("/").pop() ?? "";
+      return name === "CLAUDE.md" || name === "AGENTS.md" || f === ".claude" || f.startsWith(".claude/");
+    });
+    expect(offenders).toEqual([]);
+  });
+
   it("ignores local environment, build, log and local settings files", () => {
     const ignore = read(".gitignore").split("\n").map((l) => l.trim());
     for (const entry of [
@@ -349,6 +357,30 @@ describe("REQ-040-AC3: no logs, local files or secret-shaped values are committe
     }
     // The negation must come after the wildcard or it has no effect.
     expect(ignore.indexOf("!.env.example")).toBeGreaterThan(ignore.indexOf(".env.*"));
+  });
+
+  it("ignores local tool guidance files, under the local editor and tool settings comment", () => {
+    const ignore = read(".gitignore").split("\n").map((l) => l.trim());
+    const heading = ignore.indexOf("# local editor and tool settings");
+    expect(heading).toBeGreaterThanOrEqual(0);
+    for (const entry of ["CLAUDE.md", "AGENTS.md", ".claude/"]) {
+      expect(ignore, entry).toContain(entry);
+      expect(ignore.indexOf(entry), `${entry} sits under the local settings comment`).toBeGreaterThan(heading);
+    }
+    // No negation brings a guidance file back.
+    expect(ignore.filter((l) => /^!.*(CLAUDE\.md|AGENTS\.md|\.claude)/.test(l))).toEqual([]);
+  });
+
+  it("git really ignores the guidance files and the local settings file", () => {
+    const probes = ["CLAUDE.md", "AGENTS.md", "docs/CLAUDE.md", ".claude/rules/example.md", ".claude/settings.local.json"];
+    const ignored = execFileSync("git", ["check-ignore", "--no-index", "--stdin"], {
+      cwd: root,
+      encoding: "utf8",
+      input: probes.join("\n"),
+    })
+      .split("\n")
+      .filter((l) => l !== "");
+    expect(ignored.sort()).toEqual([...probes].sort());
   });
 
   it("keeps secret-shaped values out of the tree", () => {

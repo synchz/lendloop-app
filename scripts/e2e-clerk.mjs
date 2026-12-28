@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /*
- * npm run test:e2e:clerk: the browser journeys that need a real Clerk instance, one
- * ordinary test user and one test admin.
+ * npm run test:e2e:clerk: the browser journeys that need a real Clerk instance, two
+ * ordinary test users (a borrower and an owner of listings) and one test admin.
  *
  * It checks that every setting it needs is present in the environment of this
  * command (it never reads an .env file). If one is missing it prints which names are
@@ -15,9 +15,14 @@
  *   NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY, CLERK_SECRET_KEY   a Clerk development instance
  *   NEXT_PUBLIC_CONVEX_URL                                a Convex deployment for the test
  *   LENDLOOP_E2E_USER_EMAIL, LENDLOOP_E2E_USER_PASSWORD   an ordinary test user of that instance
+ *                                                         (the borrower in the two-user journeys)
+ *   LENDLOOP_E2E_OWNER_EMAIL, LENDLOOP_E2E_OWNER_PASSWORD a second ordinary test user, who owns
+ *                                                         the listings in the two-user journeys
  *   LENDLOOP_E2E_ADMIN_EMAIL, LENDLOOP_E2E_ADMIN_PASSWORD a test user whose Clerk user ID is in
  *                                                         LENDLOOP_ADMIN_CLERK_IDS of that deployment
- * There is no test bypass: the journeys sign in through the real sign-in form.
+ * There is no test bypass: the journeys sign in through the real sign-in form. When
+ * Clerk asks to verify a new device, the journeys type Clerk's documented fixed code
+ * for test email addresses.
  */
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
@@ -31,6 +36,8 @@ export const REQUIRED_SETTINGS = [
   "NEXT_PUBLIC_CONVEX_URL",
   "LENDLOOP_E2E_USER_EMAIL",
   "LENDLOOP_E2E_USER_PASSWORD",
+  "LENDLOOP_E2E_OWNER_EMAIL",
+  "LENDLOOP_E2E_OWNER_PASSWORD",
   "LENDLOOP_E2E_ADMIN_EMAIL",
   "LENDLOOP_E2E_ADMIN_PASSWORD",
 ];
@@ -44,7 +51,7 @@ function main() {
   const missing = missingSettings(process.env);
   if (missing.length > 0) {
     process.stderr.write(
-      "test:e2e:clerk not run: the real Clerk journeys need a Clerk test instance, a Convex deployment and two test users.\n" +
+      "test:e2e:clerk not run: the real Clerk journeys need a Clerk test instance, a Convex deployment and three test users (two ordinary users and an admin).\n" +
         `Missing settings (names only):\n${missing.map((name) => `  ${name}`).join("\n")}\n` +
         "Set them in the environment of this command (see .env.example and docs/features/TASK-QUALITY.md). " +
         "This check never skips and never passes without running the journeys.\n",

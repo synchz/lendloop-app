@@ -240,14 +240,14 @@ describe("REQ-033-AC1/AC4: the callback and a worker in flight", () => {
 });
 
 /*
- * Pins the behaviour Decision 0014 keeps for now: the callback body has no lease
+ * Pins the behaviour kept for now: the callback body has no lease
  * token or attempt number, so it is not bound to a delivery attempt. A late,
  * different failed or exhausted callback about attempt 1 acts on attempt 2 while it
  * is in flight, and the worker of attempt 2 is fenced out. Binding the callback to
  * an attempt needs a contract change and is an open owner decision (TASK-QUALITY).
  * If that decision is made, these two tests are the ones to change.
  */
-describe("the callback is not bound to a delivery attempt (Decision 0014, open owner decision)", () => {
+describe("the callback is not bound to a delivery attempt (open owner decision)", () => {
   async function secondAttemptInFlight(t: T) {
     await seedEvent(t);
     await claim(t);

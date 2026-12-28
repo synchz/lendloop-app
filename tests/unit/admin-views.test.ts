@@ -192,7 +192,7 @@ describe("REQ-021-AC4: trusted lenders", () => {
   it("offers to mark an untrusted lender trusted, and shows no badge", () => {
     const html = render({ state: ready() });
     expect(html).toContain("Not a trusted lender");
-    expect(html).toContain('aria-label="Mark Neighbour 0A1B2C3 as a trusted lender"');
+    expect(html).toContain('aria-label="Mark trusted for Neighbour 0A1B2C3"');
     expect(html).not.toContain("Trusted lender</");
   });
 
@@ -204,7 +204,7 @@ describe("REQ-021-AC4: trusted lenders", () => {
       }),
     });
     expect(html.match(/Trusted lender/g)?.length).toBeGreaterThanOrEqual(2);
-    expect(html).toContain('aria-label="Remove the trusted lender mark from Neighbour 0A1B2C3"');
+    expect(html).toContain('aria-label="Remove mark for trusted lender Neighbour 0A1B2C3"');
     expect(html).toContain("The badge gives no extra rights.");
   });
 

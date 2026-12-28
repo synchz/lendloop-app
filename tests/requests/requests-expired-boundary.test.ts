@@ -16,8 +16,8 @@ import {
 } from "./support";
 
 /*
- * Pending-request limits and the UTC day boundary (Decision 0012, REQ-044 fix: an
- * expired pending request counts toward neither the cap nor the duplicate check).
+ * Pending-request limits and the UTC day boundary (REQ-044 fix: an expired
+ * pending request counts toward neither the cap nor the duplicate check).
  * Rows are seeded first, then the fixed clock is moved, because convex-test commits at
  * max(clock, last commit + 1 ms). Synthetic users only.
  */

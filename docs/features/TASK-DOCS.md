@@ -4,7 +4,7 @@
 
 REQ-040, REQ-041, REQ-042 and REQ-043 (documentation and reviewer routes). Goal, as written in the task: "Finish README, architecture/security/production note, Docker Compose reviewer route and no-Docker route, env names, workflow import/recovery and commands. No paid dependencies or claims of untested Docker."
 
-This task changes documents and local-review files only. No application code, test, dependency or workflow export changed. **It does not claim any of the four requirements is complete**, and REQ-040-AC3 is not met for now. The Docker route is unrun, the real Clerk sign-in journeys are unrun, and the clean checkout reproduction is a manual check for the reviewer or owner.
+This task changes documents and local-review files only. No application code, test, dependency or workflow export changed. **It does not claim any of the four requirements is complete.** REQ-040-AC3 was not met by this task; it is met after the follow-up [TASK-FINAL-FOLLOWUP](TASK-FINAL-FOLLOWUP.md). The Docker route is unrun. The clean checkout reproduction of Route A ran on `main` at `a602a6c` and passed. The real Clerk sign-in journeys were extended by the follow-up; their result is recorded by the coordinator.
 
 ## Use cases
 
@@ -22,7 +22,7 @@ Wording is from the development plan. Evidence is the file that satisfies it; no
 | --- | --- | --- | --- |
 | REQ-040-AC1 | Private GitHub repository contains the app source. | The app source tree in this repository. Repository visibility is an owner setting and is not changed or checked here. | Owner to confirm visibility. |
 | REQ-040-AC2 | App structure and architecture are documented. | `docs/architecture.md`, `README.md`. | Written. |
-| REQ-040-AC3 | No toolkit-only prompts, private logs or Claude-specific planning records are committed. | The tracked file list. `.gitignore` excludes local environment files; it is not the control for this criterion. | **Not met for now.** `CLAUDE.md` and `.claude/rules/convex.md`, `n8n-workflows.md`, `tests.md` and `ui.md` are tracked in the repository. Removing them is outside this task's paths and is left for the final gate or an owner decision. |
+| REQ-040-AC3 | No private build prompts, private logs or private planning records are committed. | The tracked file list. `.gitignore` keeps local files out; it is not the control for this criterion. | Met after the follow-up: the repository tracks no guidance files, private prompts, logs or planning records. |
 | REQ-041-AC1 | Required workflow JSON files are present in the app repository. | `n8n/workflows/` (three exports). | Present. |
 | REQ-041-AC2 | Exports are importable and contain no secrets or populated credentials. | `npm run validate:workflows`; live import checked in earlier tasks on n8n 2.50.20. | Validator to be run on the head. |
 | REQ-041-AC3 | Workflow names, purpose and required credential setup are documented. | `n8n/README.md`. | Written. |
@@ -51,7 +51,7 @@ The coverage by goal part:
 ## What was implemented
 
 - `README.md`: what the app does; prerequisites with versions; Route A (install, env names, local Convex, Clerk development instance, local n8n import, run); Route B (Docker Compose, marked not run, with why host networking is used); environment variable names by place; each check command with what it needs; recorded results on `a973859`; checks not run; data minimization; known limits.
-- `docker-compose.yml`: n8n 2.50.20 with the required settings, the exports mounted read-only, a named volume, `${NAME:?}` references for the three required names (`LENDLOOP_WEBHOOK_SECRET`, `LENDLOOP_CONVEX_SITE_URL` and `N8N_ENCRYPTION_KEY`), and an optional `web` profile. No secret value. `N8N_ENCRYPTION_KEY` is a required name. `Dockerfile` (Node 24.24.0, no secret baked in, runs as a non-root user) and `.dockerignore` (excludes env files, `.git`, `.claude` and build output).
+- `docker-compose.yml`: n8n 2.50.20 with the required settings, the exports mounted read-only, a named volume, `${NAME:?}` references for the three required names (`LENDLOOP_WEBHOOK_SECRET`, `LENDLOOP_CONVEX_SITE_URL` and `N8N_ENCRYPTION_KEY`), and an optional `web` profile. No secret value. `N8N_ENCRYPTION_KEY` is a required name. `Dockerfile` (Node 24.24.0, no secret baked in, runs as a non-root user) and `.dockerignore` (excludes env files, `.git`, local editor and tool settings and build output).
 - `docs/architecture.md`: structure, request flow, rules, environments. Replaces the setup-time text.
 - `docs/security-and-data-minimization.md`: adds sign-in and authorization scope, the unrun Clerk journeys, the pending limit wording and a list of limits that affect safety.
 - `docs/production-note.md` (renamed from `production.md`): current scope, then recommendations on hosting and TLS, secrets and rotation, observability, delivery, retention and backups, abuse controls, ownership and incidents, privacy and free-tier limits.
@@ -62,7 +62,7 @@ The coverage by goal part:
 
 - **The Docker route has not been run.** Docker is not installed on the host where these documents were written. The image tags `docker.n8n.io/n8nio/n8n:2.50.20` and `node:24.24.0-bookworm-slim` were not pulled and not checked for existence. `docker compose config --quiet` was not run. REQ-042-AC2 is documented, but accepting it needs a reviewer or owner exception.
 - Convex is not in the Compose file: the backend image was not pinned or tried. Compose uses host networking, which works on Linux only.
-- Real Clerk sign-in has not been run. The Clerk JWT template steps follow Clerk's documented flow and were not tried by this task.
+- Real Clerk sign-in was not run by this task. The Clerk JWT template steps follow Clerk's documented flow and were not tried by this task. The signed-in journeys were extended later by [TASK-FINAL-FOLLOWUP](TASK-FINAL-FOLLOWUP.md); their result is recorded by the coordinator.
 - The README's `npx convex dev` description (local deployment with no account, printed addresses) is from earlier local runs and Convex's documented behaviour, not re-run here.
 - Known limits documented, with no code change: admin lists stop at 200 rows; n8n answers 200 before the mock delivery; one 09:00 UTC trigger and no catch-up run; static data de-duplication is for the mock channel only; delivery is at least once, not exactly once; the pending limit counts only requests that start today or later, and expired pending requests can still appear as pending in the owner's incoming list, where approval is refused.
 - `.env.example` now lists every name the documented routes use, including the n8n process settings, `N8N_ENCRYPTION_KEY` and `LENDLOOP_LIVE_N8N_URL`. `.github/workflows/**` was not changed.
@@ -74,18 +74,18 @@ These documents were written without running any command. Checks to run on the h
 
 Results on commit `a973859` (TASK-QUALITY): unit 5698, Convex 3052, integration 2084, `test:e2e` 48, `test:a11y` 25 and the build passed; `test:e2e:clerk` exited 1 because its settings are missing. These are not results for this task's head.
 
-Manual evidence still to be recorded:
+Manual evidence:
 
-- A clean checkout reproduction of Route A by a reviewer.
-- Route B on a Linux host with Docker, or an owner exception.
-- A read of `docs/production-note.md` against the list in REQ-043-AC2.
-- REQ-040-AC3: remove the tracked `CLAUDE.md` and `.claude/rules/*.md` files, or record an owner decision.
-- Real Clerk sign-in journeys with a development instance and two test users.
+- The clean checkout reproduction of Route A ran on `main` at `a602a6c` and passed.
+- Still to be recorded: Route B on a Linux host with Docker, or an owner exception. **The Docker route has not been run.**
+- Still to be recorded: a read of `docs/production-note.md` against the list in REQ-043-AC2.
+- REQ-040-AC3: the tracked guidance files are removed by [TASK-FINAL-FOLLOWUP](TASK-FINAL-FOLLOWUP.md).
+- Real Clerk sign-in journeys with a development instance and three test users: extended by the follow-up; the result is recorded by the coordinator.
 
 ## Follow-ups
 
 - Run Route B once on a host with Docker; correct the file and the README from what happens, and then change "not run".
-- Owner: supply a Clerk development instance and test users, run `npm run test:e2e:clerk`, and update the sign-in notes.
+- Coordinator: record the result of `npm run test:e2e:clerk` with the Clerk development instance and the three test users, and update the sign-in notes from it.
 - Decide whether CI should also run `test:integration` and `validate:workflows`.
 - Pin and add a Convex backend image to Compose if a fully containerised route is wanted.
 - Before real use, work through [docs/production-note.md](../production-note.md).

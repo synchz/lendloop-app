@@ -4,7 +4,7 @@ import { checkPendingRequestLimits, type PendingRequest } from "../../convex/dom
 import { LIMITS } from "../../convex/domain/catalog";
 
 /*
- * Pending-request limits, extra boundaries (Decision 0012). Pure function, fixed
+ * Pending-request limits, extra boundaries. Pure function, fixed
  * inputs: same-borrower duplicates on one tool, the cap of ten across tools.
  */
 

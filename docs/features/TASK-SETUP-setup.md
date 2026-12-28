@@ -36,7 +36,7 @@ REQ-040: Deliver maintainable application source. This task delivers the reposit
 - The placeholder page has no data and no interactive controls.
 - GitHub Actions are referenced by major version tag (`@v4`) rather than by commit SHA.
 - The hosted CI workflow has not run yet; the checks have only been run locally.
-- The root contributor guidance file and the path-scoped rule files are product rules kept on purpose by the repository bootstrap step. They are not private planning records.
+- The root contributor guidance file and the path-scoped rule files were kept by the repository bootstrap step. They were removed from the repository later by [TASK-FINAL-FOLLOWUP](TASK-FINAL-FOLLOWUP.md), and `.gitignore` keeps local copies untracked.
 
 ## Tests and evidence
 

@@ -16,9 +16,11 @@ import { defineConfig, devices, type PlaywrightTestConfig } from "@playwright/te
  * "clerk" (real Clerk journeys, started only by npm run test:e2e:clerk):
  *   scripts/e2e-clerk.mjs sets LENDLOOP_E2E_MODE=clerk after it has checked that every
  *   key and both test users are present; without them it fails and never gets here.
- *   The app is built and started with the settings of the environment, so a real
- *   sign-in works. There is no test bypass in the app: the journeys use the sign-in
- *   form. The page is opened as "localhost", the host Clerk development instances accept.
+ *   The app is built and started with the Clerk and Convex settings of the environment,
+ *   so a real sign-in works, but without the test user credentials (see
+ *   clerkServerEnvironment). There is no test bypass in the app: the journeys use the
+ *   sign-in form. The page is opened as "localhost", the host Clerk development
+ *   instances accept.
  *
  * Chrome is the one installed on the machine (channel "chrome"), run headless with one
  * worker.
@@ -71,6 +73,29 @@ const keylessEnvironment = {
   NEXT_TELEMETRY_DISABLED: "1",
 };
 
+// The app server in clerk mode gets only what the app needs: the public Clerk and Convex
+// settings, the Clerk server key, NODE_ENV and PATH. The test user credentials
+// (LENDLOOP_E2E_*) and every other name stay with the test process.
+const SERVER_SETTINGS: readonly string[] = ["CLERK_SECRET_KEY", "NODE_ENV", "PATH"];
+const SERVER_PREFIXES: readonly string[] = ["NEXT_PUBLIC_CLERK_", "NEXT_PUBLIC_CONVEX_"];
+
+/*
+ * Playwright starts the web server with process.env merged under this object, so a
+ * name is kept out by setting it to undefined here: Node leaves an undefined value out
+ * of the child's environment. Every name of `source` that is not allowed is listed as
+ * undefined, and the allowed ones keep their value.
+ */
+export function clerkServerEnvironment(source: NodeJS.ProcessEnv): Record<string, string> {
+  const env: Record<string, string | undefined> = {};
+  for (const [name, value] of Object.entries(source)) {
+    const allowed = SERVER_SETTINGS.includes(name) || SERVER_PREFIXES.some((prefix) => name.startsWith(prefix));
+    env[name] = allowed ? value : undefined;
+  }
+  env.NEXT_TELEMETRY_DISABLED = "1";
+  // Playwright's type has no undefined values; the undefined ones are the removals above.
+  return env as Record<string, string>;
+}
+
 export default defineConfig({
   testDir: "./tests",
   outputDir: "test-results",
@@ -84,7 +109,10 @@ export default defineConfig({
   use: {
     baseURL,
     headless: true,
+    // Nothing is recorded: a trace, video or screenshot of a sign-in could hold credentials.
     trace: "off",
+    video: "off",
+    screenshot: "off",
   },
   projects,
   webServer: {
@@ -94,6 +122,6 @@ export default defineConfig({
     timeout: 300_000,
     stdout: "ignore",
     stderr: "pipe",
-    env: clerkMode ? { NEXT_TELEMETRY_DISABLED: "1" } : keylessEnvironment,
+    env: clerkMode ? clerkServerEnvironment(process.env) : keylessEnvironment,
   },
 });

@@ -210,8 +210,8 @@ describe("REQ-021-AC2/AC3/AC4: ready state notes and regions", () => {
       expect(named, button).toBe(true);
       expect(button).toContain('type="button"');
     }
-    expect(html).toContain('aria-label="Remove the trusted lender mark from Neighbour 0000001"');
-    expect(html).toContain('aria-label="Mark Neighbour 0000002 as a trusted lender"');
+    expect(html).toContain('aria-label="Remove mark for trusted lender Neighbour 0000001"');
+    expect(html).toContain('aria-label="Mark trusted for Neighbour 0000002"');
   });
 
   it("states trust in words in both places, not by colour or icon alone", () => {

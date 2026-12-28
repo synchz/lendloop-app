@@ -4,7 +4,7 @@ import { checkPendingRequestLimits, type PendingRequest } from "../../convex/dom
 import { LIMITS } from "../../convex/domain/catalog";
 
 /*
- * Pending-request limits and expiry (Decision 0012). A pending request whose start
+ * Pending-request limits and expiry. A pending request whose start
  * date is before today (UTC) has expired: it can no longer be approved, so it counts
  * toward neither the cap of ten nor the duplicate check. A request that starts today
  * has not expired. Pure function, fixed dates.
