@@ -15,3 +15,4 @@ One note per task. Each note uses the same sections: Requirement, Use cases, Acc
 | TASK-CONTRACT | [Signed automation contract, canonical JSON and idempotent write-backs](TASK-CONTRACT.md) |
 | TASK-DISPATCH | [Outbox dispatcher, leases, retries, durable failures and the signed callback](TASK-DISPATCH.md) |
 | TASK-OVERDUE | [Overdue selection, UTC day key and idempotent reminder write-back](TASK-OVERDUE.md) |
+| TASK-WORKFLOWS | [The three n8n workflows, their checks and their documentation](TASK-WORKFLOWS.md) |
