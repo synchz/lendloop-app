@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { checkApproval, isToolCurrentlyAvailable, type Loan } from "../../convex/domain/availability";
 import { BORROW_STATUSES, type BorrowStatus } from "../../convex/domain/catalog";
 import { roleForSubject } from "../../convex/domain/authorization";
-import { checkAdminRemove, checkOwnerModify } from "../../convex/domain/listing";
+import { checkAdminRemove, checkOwnerEdit, checkOwnerRemove } from "../../convex/domain/listing";
 import {
   actorFor,
   authorizeTransition,
@@ -197,7 +197,7 @@ describe("removed tool: approval blocked, return of an approved loan allowed", (
   });
 });
 
-describe("listing lock: LISTING_LOCKED_BY_REQUESTS", () => {
+describe("listing lock: LISTING_LOCKED_BY_REQUESTS (edit) and LISTING_HAS_OPEN_REQUESTS (remove)", () => {
   const STATUSES = BORROW_STATUSES as readonly BorrowStatus[];
 
   it("matches the expectation for every combination of up to three statuses", () => {
@@ -211,30 +211,40 @@ describe("listing lock: LISTING_LOCKED_BY_REQUESTS", () => {
     }
     for (const requestStatuses of lists) {
       const locked = requestStatuses.some((s) => s === "pending" || s === "approved");
-      expect(code(checkOwnerModify({ toolStatus: "active", requestStatuses })), requestStatuses.join(",")).toBe(
+      expect(code(checkOwnerEdit({ toolStatus: "active", requestStatuses })), requestStatuses.join(",")).toBe(
         locked ? "LISTING_LOCKED_BY_REQUESTS" : null,
+      );
+      expect(code(checkOwnerRemove({ toolStatus: "active", requestStatuses })), requestStatuses.join(",")).toBe(
+        locked ? "LISTING_HAS_OPEN_REQUESTS" : null,
       );
     }
   });
 
   it("one pending request among many closed ones still locks the listing", () => {
     const requestStatuses: BorrowStatus[] = [...Array<BorrowStatus>(50).fill("returned"), "declined", "pending"];
-    expect(code(checkOwnerModify({ toolStatus: "active", requestStatuses }))).toBe("LISTING_LOCKED_BY_REQUESTS");
+    expect(code(checkOwnerEdit({ toolStatus: "active", requestStatuses }))).toBe("LISTING_LOCKED_BY_REQUESTS");
+    expect(code(checkOwnerRemove({ toolStatus: "active", requestStatuses }))).toBe("LISTING_HAS_OPEN_REQUESTS");
   });
 
   it("unlocks only after every pending and approved request is closed", () => {
-    expect(code(checkOwnerModify({ toolStatus: "active", requestStatuses: ["approved", "returned"] }))).toBe(
+    expect(code(checkOwnerEdit({ toolStatus: "active", requestStatuses: ["approved", "returned"] }))).toBe(
       "LISTING_LOCKED_BY_REQUESTS",
     );
-    expect(checkOwnerModify({ toolStatus: "active", requestStatuses: ["returned", "returned"] }).ok).toBe(true);
+    expect(code(checkOwnerRemove({ toolStatus: "active", requestStatuses: ["approved", "returned"] }))).toBe(
+      "LISTING_HAS_OPEN_REQUESTS",
+    );
+    expect(checkOwnerEdit({ toolStatus: "active", requestStatuses: ["returned", "returned"] }).ok).toBe(true);
+    expect(checkOwnerRemove({ toolStatus: "active", requestStatuses: ["returned", "returned"] }).ok).toBe(true);
   });
 
   it("a removed tool reports TOOL_REMOVED even when requests would also lock it", () => {
-    expect(code(checkOwnerModify({ toolStatus: "removed", requestStatuses: ["approved", "pending"] }))).toBe("TOOL_REMOVED");
+    expect(code(checkOwnerEdit({ toolStatus: "removed", requestStatuses: ["approved", "pending"] }))).toBe("TOOL_REMOVED");
+    expect(code(checkOwnerRemove({ toolStatus: "removed", requestStatuses: ["approved", "pending"] }))).toBe("TOOL_REMOVED");
   });
 
   it("fails closed for an unknown tool status", () => {
-    expect(code(checkOwnerModify({ toolStatus: "archived" as never, requestStatuses: [] }))).toBe("TOOL_REMOVED");
+    expect(code(checkOwnerEdit({ toolStatus: "archived" as never, requestStatuses: [] }))).toBe("TOOL_REMOVED");
+    expect(code(checkOwnerRemove({ toolStatus: "archived" as never, requestStatuses: [] }))).toBe("TOOL_REMOVED");
     expect(code(checkAdminRemove({ toolStatus: "archived" as never }))).toBe("TOOL_REMOVED");
     expect(code(checkAdminRemove({ toolStatus: undefined as never }))).toBe("TOOL_REMOVED");
   });

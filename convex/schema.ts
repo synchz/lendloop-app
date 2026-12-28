@@ -74,10 +74,14 @@ export default defineSchema({
     nextAttemptAt: v.number(),
     lastErrorCode: v.optional(v.string()),
     providerRef: v.optional(v.string()),
+    leaseOwner: v.optional(v.string()),
+    leaseToken: v.optional(v.string()),
+    leaseExpiresAt: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
     .index("by_dedupeKey", ["dedupeKey"])
     .index("by_status_nextAttemptAt", ["status", "nextAttemptAt"])
-    .index("by_eventId", ["eventId"]),
+    .index("by_eventId", ["eventId"])
+    .index("by_status_leaseExpiresAt", ["status", "leaseExpiresAt"]),
 });

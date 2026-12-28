@@ -60,7 +60,7 @@ describe("REQ-023-AC1: enum validators match the domain lists", () => {
     expect(memberValues(borrowStatusValidator)).toEqual([...BORROW_STATUSES]);
   });
   it("outbox status", () => {
-    expect(memberValues(outboxStatusValidator)).toEqual(["pending", "sent", "failed", "dead_letter"]);
+    expect(memberValues(outboxStatusValidator)).toEqual(["pending", "delivering", "sent", "exhausted"]);
     expect(memberValues(outboxStatusValidator)).toEqual([...OUTBOX_STATUSES]);
   });
 });
@@ -142,6 +142,7 @@ describe("REQ-023-AC1: reserved tables and indexes", () => {
       by_dedupeKey: ["dedupeKey"],
       by_status_nextAttemptAt: ["status", "nextAttemptAt"],
       by_eventId: ["eventId"],
+      by_status_leaseExpiresAt: ["status", "leaseExpiresAt"],
     });
   });
 });
@@ -331,15 +332,31 @@ describe("REQ-023-AC1: notificationOutbox table", () => {
       await ctx.db.insert("notificationOutbox", outboxDoc({ eventId: "evt_2", dedupeKey: "k2", payload: "text" }) as never);
       await ctx.db.insert(
         "notificationOutbox",
-        outboxDoc({ eventId: "evt_3", dedupeKey: "k3", status: "failed", lastErrorCode: "TIMEOUT", providerRef: "ref" }) as never,
+        outboxDoc({ eventId: "evt_3", dedupeKey: "k3", status: "exhausted", lastErrorCode: "TIMEOUT", providerRef: "ref" }) as never,
+      );
+      await ctx.db.insert(
+        "notificationOutbox",
+        outboxDoc({
+          eventId: "evt_4",
+          dedupeKey: "k4",
+          status: "delivering",
+          leaseOwner: "worker_1",
+          leaseToken: "lease_token_1",
+          leaseExpiresAt: NOW + 60_000,
+        }) as never,
       );
       return (await ctx.db.query("notificationOutbox").collect()).length;
     });
-    expect(count).toBe(3);
+    expect(count).toBe(4);
   });
 
   it.each([
     ["an unknown status", { status: "queued" }],
+    ["the retired failed status", { status: "failed" }],
+    ["the retired dead_letter status", { status: "dead_letter" }],
+    ["a non-string lease owner", { leaseOwner: 1 }],
+    ["a non-string lease token", { leaseToken: 1 }],
+    ["a non-numeric lease expiry", { leaseExpiresAt: "soon" }],
     ["a missing dedupe key", { dedupeKey: undefined }],
     ["a non-numeric attempt count", { attemptCount: "0" }],
     ["a numeric payload", { payload: 7 }],
@@ -364,5 +381,26 @@ describe("REQ-023-AC1: notificationOutbox table", () => {
       return [byKey.length, byEvent.length, due.length];
     });
     expect(result).toEqual([1, 1, 1]);
+  });
+
+  it("finds delivering events whose lease has expired", async () => {
+    const t = makeTest();
+    const ids = await t.run(async (ctx) => {
+      await ctx.db.insert(
+        "notificationOutbox",
+        outboxDoc({ eventId: "evt_a", dedupeKey: "ka", status: "delivering", leaseOwner: "w", leaseToken: "t1", leaseExpiresAt: NOW - 1 }) as never,
+      );
+      await ctx.db.insert(
+        "notificationOutbox",
+        outboxDoc({ eventId: "evt_b", dedupeKey: "kb", status: "delivering", leaseOwner: "w", leaseToken: "t2", leaseExpiresAt: NOW + 60_000 }) as never,
+      );
+      await ctx.db.insert("notificationOutbox", outboxDoc({ eventId: "evt_c", dedupeKey: "kc" }) as never);
+      const expired = await ctx.db
+        .query("notificationOutbox")
+        .withIndex("by_status_leaseExpiresAt", (q) => q.eq("status", "delivering").lt("leaseExpiresAt", NOW))
+        .collect();
+      return expired.map((row) => row.eventId);
+    });
+    expect(ids).toEqual(["evt_a"]);
   });
 });

@@ -26,7 +26,7 @@ export type ToolStatus = (typeof TOOL_STATUSES)[number];
 export const BORROW_STATUSES = ["pending", "approved", "declined", "returned"] as const;
 export type BorrowStatus = (typeof BORROW_STATUSES)[number];
 
-export const OUTBOX_STATUSES = ["pending", "sent", "failed", "dead_letter"] as const;
+export const OUTBOX_STATUSES = ["pending", "delivering", "sent", "exhausted"] as const;
 export type OutboxStatus = (typeof OUTBOX_STATUSES)[number];
 
 export const LIMITS = {

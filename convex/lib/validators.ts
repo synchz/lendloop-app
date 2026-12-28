@@ -43,9 +43,9 @@ export const borrowStatusValidator = v.union(
 
 export const outboxStatusValidator = v.union(
   v.literal("pending"),
+  v.literal("delivering"),
   v.literal("sent"),
-  v.literal("failed"),
-  v.literal("dead_letter"),
+  v.literal("exhausted"),
 );
 
 // Tool content supplied by the owner. Length and text rules: validateToolInput.

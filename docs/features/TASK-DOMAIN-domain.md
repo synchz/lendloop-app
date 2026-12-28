@@ -12,7 +12,7 @@ This task freezes the pure rules (state machine, dates, availability, listing li
 - A neighbour asks for a tool on the day another loan ends. This conflicts. Asking for the next day does not.
 - An owner approves a request. The approval is refused when the tool was removed, the start date has passed, another loan is overdue, or an approved loan overlaps.
 - An owner declines a request, or the owner or the borrower marks an approved loan returned. Nothing can leave "declined" or "returned".
-- An owner edits or archives a listing only while no request is pending or approved.
+- An owner edits or removes a listing only while no request is pending or approved. An edit is refused with `LISTING_LOCKED_BY_REQUESTS` and a removal with `LISTING_HAS_OPEN_REQUESTS`.
 - An admin removes a listing. Requests stay as they are: pending requests can no longer be approved, and approved loans can still be returned.
 - A caller sends bad input and gets a stable code such as `INVALID_DATE` with no message, stack trace or personal data.
 
@@ -27,8 +27,8 @@ This task freezes the pure rules (state machine, dates, availability, listing li
 
 ## What was implemented
 
-- `convex/domain/catalog.ts`: frozen lists for categories (`tools`, `electronics`, `kitchen`, `garden`, `sports`, `outdoor`, `home`, `other`), conditions (`new`, `good`, `fair`, `needs_repair`), tool status (`active`, `removed`), request status (`pending`, `approved`, `declined`, `returned`), outbox status and the limits.
-- `convex/domain/errors.ts`: the three identity codes are unchanged. New stable codes: `INVALID_STATE_TRANSITION`, `TOOL_REMOVED`, `TOOL_NOT_FOUND`, `REQUEST_NOT_FOUND`, `LISTING_LOCKED_BY_REQUESTS`, `SELF_BORROW_FORBIDDEN`, `DATE_OVERLAP`, `OVERDUE_LOAN_BLOCKING`, `INVALID_DATE`, `INVALID_DATE_RANGE`, `REQUEST_WINDOW_EXPIRED`, `INVALID_CATEGORY`, `INVALID_CONDITION`, `INVALID_TOOL_NAME`, `INVALID_TOOL_DESCRIPTION`, `VALIDATION_ERROR`. Rule checks return a result with the code; they do not throw.
+- `convex/domain/catalog.ts`: frozen lists for categories (`tools`, `electronics`, `kitchen`, `garden`, `sports`, `outdoor`, `home`, `other`), conditions (`new`, `good`, `fair`, `needs_repair`), tool status (`active`, `removed`), request status (`pending`, `approved`, `declined`, `returned`), outbox status (`pending`, `delivering`, `sent`, `exhausted`, as in Automation contract v1) and the limits.
+- `convex/domain/errors.ts`: the three identity codes are unchanged. New stable codes: `INVALID_STATE_TRANSITION`, `TOOL_REMOVED`, `TOOL_NOT_FOUND`, `REQUEST_NOT_FOUND`, `LISTING_LOCKED_BY_REQUESTS` (owner edit refused), `LISTING_HAS_OPEN_REQUESTS` (owner remove refused), `SELF_BORROW_FORBIDDEN`, `DATE_OVERLAP`, `OVERDUE_LOAN_BLOCKING`, `INVALID_DATE`, `INVALID_DATE_RANGE`, `REQUEST_WINDOW_EXPIRED`, `INVALID_CATEGORY`, `INVALID_CONDITION`, `INVALID_TOOL_NAME`, `INVALID_TOOL_DESCRIPTION`, `VALIDATION_ERROR`. Rule checks return a result with the code; they do not throw.
 - `convex/domain/stateMachine.ts`: the only edges are pending to approved (owner), pending to declined (owner) and approved to returned (owner or borrower). Declined and returned are terminal and there is no cancellation. A caller who is neither owner nor borrower gets `FORBIDDEN` before any state is revealed. The caller's relation is derived from stored ids.
 - `convex/domain/dates.ts`: strict real Gregorian `YYYY-MM-DD` dates (month 13, day 32, 29 February in a non-leap year and loose formats are rejected; 2028-02-29 is accepted), day arithmetic that does not depend on the host time zone, the UTC calendar day of an instant, inclusive day counts and inclusive overlap (`a.start <= b.end` and `b.start <= a.end`). A loan is overdue from 00:00:00.000Z on the day after its end date.
 - `convex/domain/availability.ts`: the request window and the create and approve checks.
@@ -37,13 +37,13 @@ This task freezes the pure rules (state machine, dates, availability, listing li
   - Pending requests reserve nothing and may overlap. Only approved loans block overlapping requests (`DATE_OVERLAP`).
   - An approved loan that ended before today and is not returned is overdue. It makes the tool unavailable and blocks every new request and approval (`OVERDUE_LOAN_BLOCKING`) until it is returned. A future approved loan does not make the tool unavailable today.
   - Creation checks, in order: tool removed, borrowing your own tool, dates, overdue loan, overlap. Approval checks, in order: request still pending, tool removed, window, overdue loan, overlap.
-- `convex/domain/listing.ts`: the owner may edit or archive an active listing only when no request is pending or approved (`LISTING_LOCKED_BY_REQUESTS`). An admin may remove any active listing without touching requests. Removal is a status change, never a delete.
+- `convex/domain/listing.ts`: two separate owner rules, each allowed only for an active listing with no pending or approved request (declined and returned requests do not block). `checkOwnerEdit` refuses with `LISTING_LOCKED_BY_REQUESTS`. `checkOwnerRemove` refuses with `LISTING_HAS_OPEN_REQUESTS`. A listing that is already removed gives `TOOL_REMOVED` from both. An admin may remove any active listing without touching requests. Removal is a status change, never a delete.
 - `convex/domain/text.ts`: values are normalized to NFC, trimmed and counted in Unicode code points; overlong values are rejected, not cut. Tool name is required, 2 to 80 code points, one line. Description is optional, up to 500 code points, plain text with ordinary line feeds only. Control characters, including carriage return, tab and the Unicode line and paragraph separators, are rejected. Clerk subject ids are 1 to 255 characters. Rejections never echo the value.
 - `convex/lib/validators.ts`: Convex validators for category, condition, tool status, request status and outbox status, and argument shapes for create and update tool, remove tool, create borrow request and request transitions. None of them has an owner, borrower, role, trusted, status, availability or overdue field. It also has `throwDomainError` and `unwrap`, which throw a `ConvexError` whose data is only `{ code }`.
 - `convex/schema.ts`: `users` is unchanged (no role, owner or trusted field). Reserved tables:
   - `tools` with indexes `by_status`, `by_owner`, `by_status_category`.
   - `borrowRequests` with the tool name and category snapshot taken at request time (no contact data) and indexes `by_tool_status`, `by_borrower`, `by_owner`, `by_status_endDate`.
-  - `notificationOutbox` with indexes `by_dedupeKey`, `by_status_nextAttemptAt`, `by_eventId`.
+  - `notificationOutbox` with optional lease fields `leaseOwner`, `leaseToken` and `leaseExpiresAt`, and indexes `by_dedupeKey`, `by_status_nextAttemptAt`, `by_eventId`, `by_status_leaseExpiresAt` (for the sweep that recovers events whose delivery lease expired).
 - Test wiring: the unit and Convex test runs both include `tests/domain`.
 
 ## Out of scope and known limits
@@ -73,10 +73,10 @@ Results are recorded by the checks run on the commit. Tests added, all with a fi
 - `tests/domain/dates.test.ts`: valid and invalid dates (month 13, day 32, April 31, 29 February in leap, century and non-leap years, loose formats, non-strings), day arithmetic across month, year and leap days, the UTC day boundary at 23:59:59.999Z and 00:00:00.000Z, inclusive day counts, and overlap for same-day, shared end day, adjacent day, containment and disjoint ranges.
 - `tests/domain/availability.test.ts`: the request window (14 and 15 days, 90 and 91 days ahead, 103 days ahead, past start, leap day), approval revalidation, current availability (covering loan, future loan, overdue loan, returned loan, pending and declined requests), and the create and approve checks including overdue blocking and overlap.
 - `tests/domain/state-machine.test.ts`: all 16 status pairs, terminal states, no cancellation, unknown statuses, owner, borrower and stranger for every edge.
-- `tests/domain/listing.test.ts`: owner lock by pending or approved requests and admin removal.
+- `tests/domain/listing.test.ts`: owner edit lock (`LISTING_LOCKED_BY_REQUESTS`) and owner remove refusal (`LISTING_HAS_OPEN_REQUESTS`) by pending or approved requests, and admin removal.
 - `tests/domain/text.test.ts`: category and condition lists, name and description boundaries (including code points above the basic plane), NFC normalization, control characters and the Clerk subject limits.
 - `tests/domain/errors.test.ts`: the frozen code set (ASCII, at most 64 characters), and that thrown errors carry only the code.
-- `tests/domain/schema.test.ts` (Convex test runtime): validators match the domain lists, argument shapes carry no owner or role input, the reserved tables accept valid rows and reject bad status, unknown category, extra fields and missing snapshots, soft removal leaves requests untouched, and every reserved index can be queried.
+- `tests/domain/schema.test.ts` (Convex test runtime): validators match the domain lists, argument shapes carry no owner or role input, the reserved tables accept valid rows and reject bad status, unknown category, extra fields and missing snapshots, soft removal leaves requests untouched, every reserved index can be queried, the outbox accepts only the four contract statuses (`failed` and `dead_letter` are rejected), accepts the optional lease fields, and the lease-expiry index finds delivering events whose lease has passed.
 - `tests/domain/purity.test.ts`: `convex/domain` imports only its own modules and does not read the environment, clock or randomness.
 - `tests/unit/authorization.test.ts`: the identity error codes are unchanged.
 

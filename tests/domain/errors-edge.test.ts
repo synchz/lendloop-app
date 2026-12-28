@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { checkApproval, checkCreateRequest, validateRequestDates } from "../../convex/domain/availability";
 import { ERROR_CODES, errorData, ok, type ErrorCode, type Result } from "../../convex/domain/errors";
-import { checkOwnerModify } from "../../convex/domain/listing";
+import { checkOwnerEdit, checkOwnerRemove } from "../../convex/domain/listing";
 import { authorizeTransition } from "../../convex/domain/stateMachine";
 import { validateToolInput, validateToolName } from "../../convex/domain/text";
 import { throwDomainError, unwrap } from "../../convex/lib/validators";
@@ -84,7 +84,8 @@ describe("domain failures carry only a code", () => {
         otherLoans: [],
         today: "2026-12-28",
       }),
-      checkOwnerModify({ toolStatus: "active", requestStatuses: ["pending"] }),
+      checkOwnerEdit({ toolStatus: "active", requestStatuses: ["pending"] }),
+      checkOwnerRemove({ toolStatus: "active", requestStatuses: ["pending"] }),
       authorizeTransition({ from: "pending", to: "approved", actor: { isOwner: false, isBorrower: false } }),
       authorizeTransition({ from: "returned", to: "approved", actor: { isOwner: true, isBorrower: false } }),
     ];
