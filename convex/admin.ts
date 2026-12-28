@@ -66,8 +66,9 @@ import type schema from "./schema";
  *   wait with DELIVERY_NOT_CONFIGURED are still pending, so they are not listed
  *   here; they can be seen only in the Convex dashboard. It returns no payload,
  *   recipient, lease, provider reference or secret, and it changes nothing.
- *   Replaying an exhausted event is not an admin power (Decision 0004); recovery is
- *   a follow-up that needs an owner decision.
+ *   Replaying an exhausted event is not an admin power (admins only remove
+ *   listings, view all loans and mark lenders trusted); recovery is a follow-up
+ *   that needs an owner decision.
  * - markTrusted / unmarkTrusted: admin only, for a user that exists (USER_NOT_FOUND
  *   otherwise). Sets or clears the optional trustedLender flag (absent means
  *   false). Idempotent. The flag only drives a badge in authenticated views and

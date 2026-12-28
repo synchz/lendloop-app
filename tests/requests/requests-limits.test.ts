@@ -19,8 +19,9 @@ import {
 } from "./support";
 
 /*
- * Pending-request limits and bounded request lists (Decision 0012, TASK-BORROW
- * review SEC-001). Fixed UTC clock 2026-12-28T12:00Z, synthetic users.
+ * Pending-request limits per borrower and bounded request lists, so one account
+ * cannot flood another's incoming list. Fixed UTC clock 2026-12-28T12:00Z,
+ * synthetic users.
  */
 
 beforeEach(freezeClock);

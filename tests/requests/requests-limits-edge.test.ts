@@ -20,8 +20,8 @@ import {
 } from "./support";
 
 /*
- * Pending-request limits and bounded lists, extra negative and boundary cases
- * (Decision 0012). Fixed UTC clock 2026-12-28T12:00Z, synthetic users.
+ * Pending-request limits and bounded lists, extra negative and boundary cases.
+ * Fixed UTC clock 2026-12-28T12:00Z, synthetic users.
  */
 
 beforeEach(freezeClock);

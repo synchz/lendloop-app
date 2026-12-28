@@ -17,7 +17,7 @@ import {
 } from "./support";
 
 /*
- * Expired pending requests (Decision 0012). A pending request whose start date is
+ * Expired pending requests. A pending request whose start date is
  * before today (UTC) can no longer be approved. It stays in the borrower's list but
  * counts toward neither the cap of ten nor the duplicate check. Fixed UTC clock
  * 2026-12-28T12:00Z, so today is 2026-12-28. Synthetic users.

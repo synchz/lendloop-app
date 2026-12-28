@@ -317,7 +317,7 @@ describe("REQ-033: a distinct command that conflicts with recorded state is 409 
   });
 });
 
-describe("REQ-033 / CLAUDE.md: overdue status is derived by the server, never taken from n8n", () => {
+describe("REQ-033 / project rule: overdue status is derived by the server, never taken from n8n", () => {
   it("refuses a reminder for a loan that is not overdue on that date", async () => {
     const t = makeTest();
     // Ends today: not overdue until tomorrow.

@@ -30,7 +30,7 @@ const REQUIRED = [
   "INVALID_TOOL_NAME",
   "INVALID_TOOL_DESCRIPTION",
   "VALIDATION_ERROR",
-  // Pending-request limits (Decision 0012).
+  // Pending-request limits per borrower.
   "DUPLICATE_PENDING_REQUEST",
   "PENDING_REQUEST_LIMIT_REACHED",
   // Automation contract v1.

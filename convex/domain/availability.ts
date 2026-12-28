@@ -6,7 +6,7 @@
  * never read from a client or from n8n.
  *
  * - Pending requests do not reserve a tool and may overlap each other, with one
- *   exception (Decision 0012): one borrower may not hold two overlapping pending
+ *   exception: one borrower may not hold two overlapping pending
  *   requests for the same tool, and may hold at most
  *   LIMITS.MAX_PENDING_REQUESTS_PER_BORROWER pending requests across all tools.
  *   Different borrowers may still hold overlapping pending requests.
@@ -131,7 +131,7 @@ export function checkCreateRequest(input: {
 export type PendingRequest = { toolId: string; startDate: string; endDate: string };
 
 /*
- * Pending-request limits for one borrower (Decision 0012). `pending` are the
+ * Pending-request limits for one borrower. `pending` are the
  * caller's own open (pending) requests as read by the server, at most one more
  * than the cap is needed. A pending request for the same tool with an overlapping
  * inclusive range is DUPLICATE_PENDING_REQUEST; reaching the cap is

@@ -12,7 +12,7 @@ import type schema from "./schema";
  *
  * Policy for markReturned: the borrower or the tool owner of an approved
  * request. Admin powers are limited to removing listings, viewing all loans and
- * marking a lender trusted (Decision 0004), so an admin who is not a party gets
+ * marking a lender trusted, so an admin who is not a party gets
  * the same generic REQUEST_NOT_FOUND as any other unrelated user. A request that
  * is missing and one the caller is not a party to are indistinguishable.
  *

@@ -5,8 +5,8 @@ import { LIMITS } from "../../convex/domain/catalog";
 import { buildEventPayload, validateEventPayload } from "../../convex/domain/events";
 
 /*
- * Pre-delivery pending-request limits (Decision 0012, TASK-BORROW SEC-001) and
- * the tool-name text rule of the event contract (TASK-OUTBOX SEC-002).
+ * Pre-delivery pending-request limits per borrower and the tool-name text rule
+ * of the event contract (no control or bidirectional characters).
  */
 
 const range = (startDate: string, endDate: string) => ({ toolId: "tool1", startDate, endDate });

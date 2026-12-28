@@ -108,6 +108,8 @@ function Ready({ requests, actions, busyId, error }: MyRequestsViewProps & { req
               <p>
                 <ReturnLoanButton
                   toolName={request.toolName}
+                  startDate={request.startDate}
+                  endDate={request.endDate}
                   busy={busyId !== null}
                   onReturn={() => void actions.markReturned(request.id)}
                 />

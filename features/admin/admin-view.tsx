@@ -261,7 +261,7 @@ function Lenders({
                 {lender.trustedLender ? (
                   <button
                     type="button"
-                    aria-label={`Remove the trusted lender mark from ${lender.ref}`}
+                    aria-label={`Remove mark for trusted lender ${lender.ref}`}
                     disabled={busy}
                     onClick={() => void actions.setTrusted(lender.id, false)}
                   >
@@ -270,7 +270,7 @@ function Lenders({
                 ) : (
                   <button
                     type="button"
-                    aria-label={`Mark ${lender.ref} as a trusted lender`}
+                    aria-label={`Mark trusted for ${lender.ref}`}
                     disabled={busy}
                     onClick={() => void actions.setTrusted(lender.id, true)}
                   >

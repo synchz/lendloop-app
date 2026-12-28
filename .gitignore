@@ -25,5 +25,8 @@ playwright-report/
 
 # local editor and tool settings
 .claude/settings.local.json
+.claude/
+CLAUDE.md
+AGENTS.md
 .DS_Store
 *.log

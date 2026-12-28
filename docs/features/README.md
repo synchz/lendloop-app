@@ -18,3 +18,4 @@ One note per task. Each note uses the same sections: Requirement, Use cases, Acc
 | TASK-WORKFLOWS | [The three n8n workflows, their checks and their documentation](TASK-WORKFLOWS.md) |
 | TASK-QUALITY | [Browser journeys, accessibility checks and carry-forward fixes](TASK-QUALITY.md) |
 | TASK-DOCS | [README, architecture, security, production note, reviewer routes](TASK-DOCS.md) |
+| TASK-FINAL-FOLLOWUP | [Guidance files out of the repository, neutral comments, signed-in journeys and small fixes](TASK-FINAL-FOLLOWUP.md) |

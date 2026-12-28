@@ -85,7 +85,7 @@ describe("the signing secret comes only from the environment and fails closed", 
     expect(await verify(request, { secret })).toEqual(refused("AUTOMATION_NOT_CONFIGURED"));
   });
 
-  // The minimum is 32 bytes in UTF-8, not 32 characters (Decision 0014).
+  // The minimum is 32 bytes in UTF-8, not 32 characters.
   const bytesOf = (text: string) => new TextEncoder().encode(text).length;
   const SHORT_SECRETS: Array<[string, string]> = [
     ["31 ASCII bytes", "a".repeat(31)],

@@ -150,7 +150,7 @@ describe("REQ-013-AC4: overlap edge cases", () => {
     ).rejects.toMatchObject({ data: { code: "DATE_OVERLAP" } });
   });
 
-  it("the same borrower cannot hold two identical pending requests (Decision 0012), and the refusal writes nothing", async () => {
+  it("the same borrower cannot hold two identical pending requests, and the refusal writes nothing", async () => {
     const { w, toolId } = await world();
     await createRequest(w.borrower, toolId, "2027-01-10", "2027-01-12");
     const rowsBefore = await allRequests(w.t);

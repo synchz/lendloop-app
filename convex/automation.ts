@@ -497,7 +497,7 @@ async function readOverdueCandidates(ctx: WriteCtx, today: string, after: ScanPo
  * then. A clock value that is not a time, an event id that is not a safe id or a
  * body hash that is not SHA-256 hex is INTERNAL_ERROR: the caller is the server.
  *
- * Idempotency by event id (Decision 0017): the HTTP action passes the verified event
+ * Idempotency by event id: the HTTP action passes the verified event
  * id of the request (the same as its header) and the SHA-256 of its canonical body.
  * The receipt for the event id is read before anything else is. With the same hash
  * the stored page is answered again (replayOverdue) and nothing is reserved, renewed

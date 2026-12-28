@@ -5,12 +5,16 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
+import { liveKeySettings, playwrightEnvironment } from "../../scripts/e2e-clerk.mjs";
+
 /*
  * REQ-044: how the browser tests are wired. The browser tests themselves run in
  * Playwright (npm run test:e2e, test:a11y, test:e2e:clerk); this file runs in Vitest and
  * checks the wiring: the scripts, that Vitest never picks a Playwright spec up, that
- * the keyless app is forced, and that the real-Clerk entry point fails, with names
- * only, when its settings are missing.
+ * the keyless app is forced, that the real-Clerk entry point fails, with names only,
+ * when its settings are missing or a live Clerk key is set, that it starts Playwright
+ * with PLAYWRIGHT_NO_COPY_PROMPT=1 and removes test-results after every run, and that
+ * signInAs uses no locator assertion while credentials are on the sign-in form.
  */
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
@@ -28,9 +32,14 @@ const CLERK_SETTINGS = [
   "NEXT_PUBLIC_CONVEX_URL",
   "LENDLOOP_E2E_USER_EMAIL",
   "LENDLOOP_E2E_USER_PASSWORD",
+  "LENDLOOP_E2E_OWNER_EMAIL",
+  "LENDLOOP_E2E_OWNER_PASSWORD",
   "LENDLOOP_E2E_ADMIN_EMAIL",
   "LENDLOOP_E2E_ADMIN_PASSWORD",
 ];
+
+// Every file of the real Clerk journeys: the specs and their support module.
+const CLERK_FILES = filesUnder("tests/e2e/clerk").filter((file) => file.endsWith(".ts"));
 
 function runClerkScript(settings: Record<string, string>) {
   const env: NodeJS.ProcessEnv = { ...process.env };
@@ -112,7 +121,8 @@ describe("playwright.config.ts", () => {
   });
 
   it("has no test bypass: no testing token, no stored session, no header or cookie that signs a visitor in", () => {
-    for (const file of ["playwright.config.ts", "tests/e2e/clerk/journeys.spec.ts", "scripts/e2e-clerk.mjs"]) {
+    expect(CLERK_FILES).toContain("tests/e2e/clerk/journeys.spec.ts");
+    for (const file of ["playwright.config.ts", "scripts/e2e-clerk.mjs", ...CLERK_FILES]) {
       expect(read(file), file).not.toMatch(/testing[-_ ]?token|__clerk_testing|storageState|addCookies|setExtraHTTPHeaders/i);
     }
   });
@@ -170,17 +180,195 @@ describe("npm run test:e2e:clerk without settings", () => {
   });
 });
 
-describe("the real Clerk journeys read their credentials from the environment only", () => {
-  const spec = read("tests/e2e/clerk/journeys.spec.ts");
+// The two Clerk key settings, and synthetic key values built from parts, so the source
+// holds no key-shaped literal and no key setting next to a value.
+const [PUBLISHABLE_KEY_SETTING, SECRET_KEY_SETTING] = CLERK_SETTINGS;
+const keyValue = (type: string, kind: string) => [type, kind, "synthetic"].join("_");
 
-  it("uses only the settings the entry point checks", () => {
-    const used = new Set([...spec.matchAll(/"(LENDLOOP_E2E_[A-Z_]+)"/g)].map((match) => match[1]));
+describe("npm run test:e2e:clerk refuses a live Clerk key", () => {
+  it("names both key settings when both hold a live key", () => {
+    const env = Object.fromEntries([
+      [PUBLISHABLE_KEY_SETTING, keyValue("pk", "live")],
+      [SECRET_KEY_SETTING, keyValue("sk", "live")],
+    ]);
+    expect(liveKeySettings(env)).toEqual([PUBLISHABLE_KEY_SETTING, SECRET_KEY_SETTING]);
+  });
+
+  it("names only the setting that holds a live key", () => {
+    const publishableOnly = Object.fromEntries([
+      [PUBLISHABLE_KEY_SETTING, keyValue("pk", "live")],
+      [SECRET_KEY_SETTING, keyValue("sk", "test")],
+    ]);
+    expect(liveKeySettings(publishableOnly)).toEqual([PUBLISHABLE_KEY_SETTING]);
+    const secretOnly = Object.fromEntries([
+      [PUBLISHABLE_KEY_SETTING, keyValue("pk", "test")],
+      [SECRET_KEY_SETTING, `  ${keyValue("sk", "live")}`],
+    ]);
+    expect(liveKeySettings(secretOnly)).toEqual([SECRET_KEY_SETTING]);
+  });
+
+  it("accepts development keys, and unset or blank keys", () => {
+    const development = Object.fromEntries([
+      [PUBLISHABLE_KEY_SETTING, keyValue("pk", "test")],
+      [SECRET_KEY_SETTING, keyValue("sk", "test")],
+    ]);
+    expect(liveKeySettings(development)).toEqual([]);
+    expect(liveKeySettings({})).toEqual([]);
+    const blank = Object.fromEntries([
+      [PUBLISHABLE_KEY_SETTING, "   "],
+      [SECRET_KEY_SETTING, ""],
+    ]);
+    expect(liveKeySettings(blank)).toEqual([]);
+  });
+
+  it("returns names only, never a value", () => {
+    const env = Object.fromEntries([
+      [PUBLISHABLE_KEY_SETTING, keyValue("pk", "live")],
+      [SECRET_KEY_SETTING, keyValue("sk", "live")],
+    ]);
+    for (const entry of liveKeySettings(env)) expect(entry).not.toContain("synthetic");
+  });
+
+  it("exits with 1 before anything else and prints the setting names, never the values", () => {
+    const result = runClerkScript(
+      Object.fromEntries([
+        [PUBLISHABLE_KEY_SETTING, keyValue("pk", "live")],
+        [SECRET_KEY_SETTING, keyValue("sk", "live")],
+        ["NEXT_PUBLIC_CONVEX_URL", "synthetic-url-value"],
+      ]),
+    );
+    expect(result.status).toBe(1);
+    expect(result.output).toContain("test:e2e:clerk not run");
+    expect(result.output).toContain("a live Clerk key is set");
+    const named = result.output.split("Settings holding a live key (names only):")[1] ?? "";
+    expect(named).toContain(PUBLISHABLE_KEY_SETTING);
+    expect(named).toContain(SECRET_KEY_SETTING);
+    expect(named).not.toContain("NEXT_PUBLIC_CONVEX_URL");
+    expect(result.output).not.toContain("synthetic");
+    expect(result.output).not.toContain("Missing settings");
+    expect(result.output).not.toMatch(/\bpassed\b|\bok\b|skipped/i);
+  });
+});
+
+describe("npm run test:e2e:clerk keeps credentials out of what a failed run leaves behind", () => {
+  it("sets PLAYWRIGHT_NO_COPY_PROMPT to 1 and the clerk mode, and keeps the rest of the environment", () => {
+    const env = playwrightEnvironment({ PATH: "/synthetic/bin" });
+    expect(env.PLAYWRIGHT_NO_COPY_PROMPT).toBe("1");
+    expect(env.LENDLOOP_E2E_MODE).toBe("clerk");
+    expect(env.PATH).toBe("/synthetic/bin");
+  });
+
+  it("sets PLAYWRIGHT_NO_COPY_PROMPT to 1 even when the environment holds another value", () => {
+    const env = playwrightEnvironment(
+      Object.fromEntries([
+        ["PLAYWRIGHT_NO_COPY_PROMPT", "0"],
+        ["LENDLOOP_E2E_MODE", "keyless"],
+      ]),
+    );
+    expect(env.PLAYWRIGHT_NO_COPY_PROMPT).toBe("1");
+    expect(env.LENDLOOP_E2E_MODE).toBe("clerk");
+  });
+
+  it("does not change the environment it is given", () => {
+    const source: Record<string, string> = { PATH: "/synthetic/bin" };
+    playwrightEnvironment(source);
+    expect(source).toEqual({ PATH: "/synthetic/bin" });
+  });
+
+  it("passes that environment to the one Playwright process the script starts", () => {
+    const script = read("scripts/e2e-clerk.mjs");
+    expect(script).toContain('PLAYWRIGHT_NO_COPY_PROMPT: "1"');
+    expect(script.match(/spawnSync\(/g)).toHaveLength(1);
+    expect(script).toMatch(
+      /spawnSync\([^)]*\[cli, "test", "--project=clerk"\],\s*\{[^}]*env: playwrightEnvironment\(process\.env\)/,
+    );
+  });
+
+  it("is named next to trace, video and screenshot in playwright.config.ts", () => {
+    const config = read("playwright.config.ts");
+    expect(config).toContain("PLAYWRIGHT_NO_COPY_PROMPT=1 in scripts/e2e-clerk.mjs");
+    expect(config.indexOf("PLAYWRIGHT_NO_COPY_PROMPT")).toBeLessThan(config.indexOf('trace: "off"'));
+  });
+
+  it("removes test-results in a finally block after the Playwright run, passed or failed", () => {
+    const script = read("scripts/e2e-clerk.mjs");
+    const run = script.indexOf("spawnSync(process.execPath");
+    expect(run).toBeGreaterThan(-1);
+    const tryAt = script.lastIndexOf("try {", run);
+    const finallyAt = script.indexOf("} finally {", run);
+    expect(tryAt, "the Playwright run is inside a try block").toBeGreaterThan(-1);
+    expect(script.slice(tryAt, run), "nothing but the run opens the try block").not.toMatch(/\}/);
+    expect(finallyAt, "the try block has a finally block").toBeGreaterThan(run);
+    const cleanup = script.slice(finallyAt, script.indexOf("\n  }\n", finallyAt));
+    expect(cleanup).toMatch(
+      /rmSync\(\s*resolve\(\s*fileURLToPath\(import\.meta\.url\),\s*"\.\.\/\.\.\/test-results"\s*\),\s*\{\s*recursive: true,\s*force: true\s*\}\s*\)/,
+    );
+  });
+});
+
+describe("signInAs uses no locator assertion while credentials are on the sign-in form", () => {
+  const support = read("tests/e2e/clerk/support.ts");
+  const start = support.indexOf("export async function signInAs(");
+  const end = support.indexOf("\n}\n", start);
+  const body = support.slice(start, end);
+
+  it("has no expect( between the first fill(setting( and the wait for /dashboard", () => {
+    expect(start).toBeGreaterThan(-1);
+    const firstFill = body.indexOf("fill(setting(");
+    const dashboardWait = body.lastIndexOf('waitForURL("**/dashboard"');
+    expect(firstFill, "signInAs fills a setting").toBeGreaterThan(-1);
+    expect(dashboardWait, "signInAs waits for /dashboard after the first fill").toBeGreaterThan(firstFill);
+    expect(body.slice(firstFill, dashboardWait)).not.toContain("expect(");
+  });
+
+  it("leaves the sign-in form before failing, and checks the dashboard only after reaching it", () => {
+    const firstFill = body.indexOf("fill(setting(");
+    const tryAt = body.indexOf("try {");
+    const catchAt = body.indexOf("} catch {");
+    const dashboardWait = body.lastIndexOf('waitForURL("**/dashboard"');
+    expect(tryAt).toBeGreaterThan(-1);
+    expect(tryAt).toBeLessThan(firstFill);
+    expect(catchAt).toBeGreaterThan(dashboardWait);
+    const handler = body.slice(catchAt, body.indexOf("expect(dashboard).toBeVisible()"));
+    expect(handler).toContain('page.goto("about:blank")');
+    expect(handler).toMatch(/throw new Error\(`signInAs\(\$\{user\}\) did not reach \/dashboard`\)/);
+    expect(body.indexOf("expect(dashboard).toBeVisible()")).toBeGreaterThan(catchAt);
+  });
+});
+
+describe("the real Clerk journeys read their credentials from the environment only", () => {
+  const sources = CLERK_FILES.map((file) => ({ file, text: read(file) }));
+
+  it("uses only the settings the entry point checks, and every test user setting is used", () => {
+    const used = new Set(
+      sources.flatMap(({ text }) => [...text.matchAll(/"(LENDLOOP_E2E_[A-Z_]+)"/g)].map((match) => match[1])),
+    );
     expect(used.size).toBeGreaterThan(0);
     for (const name of used) expect(CLERK_SETTINGS, name).toContain(name);
+    for (const name of CLERK_SETTINGS.filter((setting) => setting.startsWith("LENDLOOP_E2E_"))) {
+      expect(used, name).toContain(name);
+    }
   });
 
   it("holds no literal address or credential", () => {
-    expect(spec).not.toMatch(/@[a-z0-9-]+\.[a-z]{2,}/i);
-    expect(spec).not.toMatch(/fill\(\s*["'`]/);
+    for (const { file, text } of sources) {
+      expect(text, file).not.toMatch(/@[a-z0-9-]+\.[a-z]{2,}/i);
+      expect(text, file).not.toMatch(/fill\(\s*["'`]/);
+    }
+  });
+
+  it("never prints a setting: no console output and no setting value in a step title or message", () => {
+    for (const { file, text } of sources) {
+      expect(text, file).not.toMatch(/console\.|process\.stdout|process\.stderr|test\.info\(\)\.annotations/);
+      expect(text, file).not.toMatch(/\$\{\s*process\.env/);
+    }
+  });
+
+  it("names a missing setting in the failure, and never skips", () => {
+    const support = read("tests/e2e/clerk/support.ts");
+    expect(support).toMatch(/throw new Error\(`\$\{name\} is not set/);
+    for (const { file, text } of sources) {
+      expect(text, file).not.toMatch(/test\.skip|test\.fixme|\.skip\(|testInfo\.skip/);
+    }
   });
 });

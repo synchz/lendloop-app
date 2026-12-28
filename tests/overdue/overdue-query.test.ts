@@ -791,7 +791,7 @@ describe("the cursor carries the reminder date", () => {
 });
 
 /*
- * Decision 0017: the selection is idempotent by event id. The HTTP layer passes the
+ * The selection is idempotent by event id. The HTTP layer passes the
  * verified event id and the SHA-256 of the canonical body; the receipt is written in
  * the same transaction as the reservations. The signed route is tested in
  * tests/integration/overdue.

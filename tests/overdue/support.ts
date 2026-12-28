@@ -44,7 +44,7 @@ export {
 export type { T, World };
 
 /*
- * The overdue query is idempotent by event id (Decision 0017): the same event id
+ * The overdue query is idempotent by event id: the same event id
  * with the same body is a replay, and with another body it is refused. A test that
  * means to ask a new question therefore needs a new event id, as the workflow sends
  * one for each query. This builds the contract body with a fresh event id each time;

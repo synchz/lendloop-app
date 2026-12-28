@@ -39,8 +39,8 @@ export const LIMITS = {
   MAX_LOAN_DAYS: 14,
   // Latest start date, in calendar days after today (UTC).
   MAX_START_DAYS_AHEAD: 90,
-  // Most open (pending) requests one borrower may hold across all tools
-  // (Decision 0012). Declined, approved and returned requests do not count.
+  // Most open (pending) requests one borrower may hold across all tools.
+  // Declined, approved and returned requests do not count.
   MAX_PENDING_REQUESTS_PER_BORROWER: 10,
   // Most rows My requests and Incoming requests read, newest first.
   REQUEST_LIST_LIMIT: 200,
