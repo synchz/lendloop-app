@@ -34,7 +34,8 @@ function isControlCodePoint(codePoint: number): boolean {
   );
 }
 
-function hasControlCharacter(value: string, allowed: string = ""): boolean {
+/** True when the text holds a rejected code point (see isControlCodePoint). */
+export function hasControlCharacter(value: string, allowed: string = ""): boolean {
   for (const character of Array.from(value)) {
     if (character === allowed && allowed !== "") continue;
     if (isControlCodePoint(character.codePointAt(0) ?? 0)) return true;

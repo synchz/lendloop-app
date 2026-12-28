@@ -26,7 +26,7 @@
 import { BORROW_STATUSES, LIMITS, TOOL_CATEGORIES, type BorrowStatus, type ToolCategory } from "./catalog";
 import { inclusiveDays, isValidDateString } from "./dates";
 import { fail, ok, type Result } from "./errors";
-import { codePointLength } from "./text";
+import { codePointLength, hasControlCharacter } from "./text";
 
 export const OUTBOX_EVENT_TYPES = [
   "borrow_request.created",
@@ -98,7 +98,8 @@ const SAFE_ID = /^[\x21-\x2D\x2F-\x39\x3B-\x7E]{1,128}$/;
 
 const invalid = () => fail("VALIDATION_ERROR");
 
-function isSafeId(value: unknown): value is string {
+/** 1 to 128 printable ASCII characters, no spaces, no ":" and no ".". */
+export function isSafeId(value: unknown): value is string {
   return typeof value === "string" && SAFE_ID.test(value);
 }
 
@@ -189,6 +190,10 @@ export function validateEventPayload(value: unknown): Result<OutboxEventPayload>
   if (typeof toolName !== "string") return invalid();
   const toolNameLength = codePointLength(toolName);
   if (toolNameLength < 1 || toolNameLength > LIMITS.TOOL_NAME_MAX) return invalid();
+  // Same text rule as a listing name: no control, line separator, lone surrogate
+  // or bidirectional control characters, so a snapshot cannot smuggle them into
+  // a notification.
+  if (hasControlCharacter(toolName)) return invalid();
   if (!isCategory(category)) return invalid();
   if (!validRange(startDate, endDate)) return invalid();
   if (!isBorrowStatus(status) || status !== REQUEST_STATUS_FOR[eventType]) return invalid();

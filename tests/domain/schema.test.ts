@@ -112,8 +112,11 @@ describe("REQ-023-AC1: function argument shapes", () => {
 describe("REQ-023-AC1: reserved tables and indexes", () => {
   it("defines the new tables and keeps users", () => {
     expect(Object.keys(schema.tables).sort()).toEqual([
+      "automationFailures",
+      "automationReceipts",
       "borrowRequests",
       "notificationOutbox",
+      "overdueReminders",
       "tools",
       "users",
     ]);
@@ -143,8 +146,20 @@ describe("REQ-023-AC1: reserved tables and indexes", () => {
     expect(indexes(schema.tables.borrowRequests)).toEqual({
       by_tool_status: ["toolId", "status"],
       by_borrower: ["borrowerId"],
+      by_borrower_status: ["borrowerId", "status"],
       by_owner: ["ownerId"],
       by_status_endDate: ["status", "endDate"],
+    });
+    expect(indexes(schema.tables.automationReceipts)).toEqual({
+      by_operation_key: ["operation", "idempotencyKey"],
+      by_eventId: ["eventId"],
+    });
+    expect(indexes(schema.tables.overdueReminders)).toEqual({
+      by_request_date: ["requestId", "reminderDateUtc"],
+    });
+    expect(indexes(schema.tables.automationFailures)).toEqual({
+      by_eventId: ["eventId"],
+      by_receivedAt: ["receivedAt"],
     });
     expect(indexes(schema.tables.notificationOutbox)).toEqual({
       by_dedupeKey: ["dedupeKey"],
