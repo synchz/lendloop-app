@@ -107,3 +107,17 @@ export async function requireAdminAccess(ctx: ReadCtx): Promise<Viewer> {
   if (user === null) return reject(ERROR_CODES.USER_NOT_FOUND);
   return { user, role: "admin" };
 }
+
+/*
+ * True only for an authenticated caller who is on the admin allowlist and has no
+ * user row yet. It answers about the caller themselves and nothing else, reads only,
+ * and grants nothing: every admin function still needs the row (requireAdminAccess
+ * gives USER_NOT_FOUND). The admin page uses it to show a clear setup message
+ * instead of a generic load error. Anyone else, and any anonymous caller, gets false
+ * or UNAUTHENTICATED exactly as before.
+ */
+export async function isAdminWithoutProfile(ctx: ReadCtx): Promise<boolean> {
+  const identity = await requireIdentity(ctx);
+  if (roleFor(identity) !== "admin") return false;
+  return (await findUser(ctx, identity)) === null;
+}

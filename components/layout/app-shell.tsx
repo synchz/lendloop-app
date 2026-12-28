@@ -1,6 +1,7 @@
 import { UserButton } from "@clerk/nextjs";
 import type { ReactNode } from "react";
 
+import { MAIN_CONTENT_ID, SkipLink } from "@/components/layout/skip-link";
 import { AdminNavLink } from "@/features/admin/admin-nav-link";
 import { PRODUCT_NAME } from "@/lib/brand";
 
@@ -8,7 +9,7 @@ import { PRODUCT_NAME } from "@/lib/brand";
 export function AppShell({ children }: { children: ReactNode }) {
   return (
     <>
-      <a href="#main-content">Skip to main content</a>
+      <SkipLink />
       <header>
         <p>{PRODUCT_NAME}</p>
         <nav aria-label="Primary">
@@ -18,7 +19,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </nav>
         <UserButton />
       </header>
-      <main id="main-content">{children}</main>
+      <main id={MAIN_CONTENT_ID}>{children}</main>
     </>
   );
 }

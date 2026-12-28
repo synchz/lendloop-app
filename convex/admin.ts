@@ -9,7 +9,7 @@ import type {
 import type { BorrowStatus } from "./domain/catalog";
 import type { FailureClass } from "./domain/automationContract";
 import { FAILURE_CODES, failureClassForCode } from "./domain/dispatch";
-import { requireAdminAccess, requireViewer } from "./lib/identity";
+import { isAdminWithoutProfile, requireAdminAccess, requireViewer } from "./lib/identity";
 import {
   ADMIN_LIST_LIMIT,
   adminUserArgs,
@@ -34,7 +34,11 @@ import type schema from "./schema";
  * Policy per function:
  * - isAdmin: any signed-in caller with a user row. Answers whether the caller is
  *   an admin, so the UI can show the admin page. It is a convenience: every
- *   admin function below checks the role itself.
+ *   admin function below checks the role itself. A caller who is on the allowlist
+ *   but has no user row yet gets { isAdmin: false, setupRequired: true } so the page
+ *   can say what to do; that grants nothing and the other admin functions still
+ *   refuse that caller (USER_NOT_FOUND). Any other caller without a row gets
+ *   USER_NOT_FOUND as before.
  * - removeListing: admin only. Soft removal (status "removed", removedAt and
  *   updatedAt set together) of any listing, including one with pending or
  *   approved requests. It never deletes the tool, never changes, declines,
@@ -149,8 +153,10 @@ const CORRELATION_REPORTS_PER_EVENT = 5;
 
 /*
  * A short label that lets an admin tell people apart without contact data. It is
- * a hash of the user id, the same everywhere in the admin views, and it cannot be
- * turned back into an id or a subject.
+ * a hash of the user id, the same everywhere in the admin views. It is not a secret
+ * and not a guarantee of anonymity: it is a short, unsalted hash, so someone who
+ * already holds the ids could recompute it and compare. It carries no id, subject or
+ * contact detail, and the ids are never part of the label.
  */
 function userRef(userId: string): string {
   const text = `user:${userId}`;
@@ -174,8 +180,13 @@ async function isTrusted(ctx: ReadCtx, userId: UserDoc["_id"]): Promise<boolean>
 
 export const isAdmin = queryGeneric({
   args: {},
-  handler: async (ctx): Promise<{ isAdmin: boolean }> => {
-    const viewer = await requireViewer(readCtx(ctx));
+  handler: async (ctx): Promise<{ isAdmin: boolean; setupRequired?: true }> => {
+    const c = readCtx(ctx);
+    // An allowlisted admin whose user row does not exist yet is told to finish setup
+    // instead of getting USER_NOT_FOUND. It is still not an admin here (isAdmin is
+    // false) and every admin function refuses until the row exists.
+    if (await isAdminWithoutProfile(c)) return { isAdmin: false, setupRequired: true };
+    const viewer = await requireViewer(c);
     return { isAdmin: viewer.role === "admin" };
   },
 });

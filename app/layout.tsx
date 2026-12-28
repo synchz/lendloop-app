@@ -7,8 +7,9 @@ import { PRODUCT_NAME, PRODUCT_TAGLINE } from "@/lib/brand";
 
 import "./globals.css";
 
+// A page that sets its own title gets "<title> · LendLoop"; the public page keeps the name alone.
 export const metadata: Metadata = {
-  title: PRODUCT_NAME,
+  title: { default: PRODUCT_NAME, template: `%s · ${PRODUCT_NAME}` },
   description: PRODUCT_TAGLINE,
 };
 

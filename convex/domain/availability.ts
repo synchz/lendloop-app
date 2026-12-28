@@ -137,14 +137,22 @@ export type PendingRequest = { toolId: string; startDate: string; endDate: strin
  * inclusive range is DUPLICATE_PENDING_REQUEST; reaching the cap is
  * PENDING_REQUEST_LIMIT_REACHED. Declined, approved and returned requests are
  * not open and must not be passed in.
+ *
+ * A pending request that has expired (its start date is before `today`, a UTC date)
+ * can no longer be approved, so it is left out of both checks: it does not count
+ * toward the cap and it is not a duplicate. A request that starts today is not
+ * expired. When `today` is not given nothing is left out.
  */
 export function checkPendingRequestLimits(input: {
   toolId: string;
   startDate: string;
   endDate: string;
   pending: readonly PendingRequest[];
+  today?: string;
 }): Result<true> {
-  const duplicate = input.pending.some(
+  const today = input.today;
+  const open = today === undefined ? input.pending : input.pending.filter((request) => !isBefore(request.startDate, today));
+  const duplicate = open.some(
     (request) =>
       request.toolId === input.toolId &&
       rangesOverlap(
@@ -153,7 +161,7 @@ export function checkPendingRequestLimits(input: {
       ),
   );
   if (duplicate) return fail("DUPLICATE_PENDING_REQUEST");
-  if (input.pending.length >= LIMITS.MAX_PENDING_REQUESTS_PER_BORROWER) {
+  if (open.length >= LIMITS.MAX_PENDING_REQUESTS_PER_BORROWER) {
     return fail("PENDING_REQUEST_LIMIT_REACHED");
   }
   return ok(true);

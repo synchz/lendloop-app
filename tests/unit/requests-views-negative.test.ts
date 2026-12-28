@@ -68,7 +68,7 @@ describe("REQ-019-AC3: decisions are offered only on pending incoming requests",
   it("an approved row offers only Mark returned", () => {
     const approved = buttons(renderIncoming({ state: { kind: "ready", requests: [{ ...INCOMING, status: "approved" }] } }));
     expect(approved).toHaveLength(1);
-    expect(approved[0]).toContain("as returned");
+    expect(approved[0]).toContain("Mark returned");
   });
 
   it.each(["", "cancelled", "expired", "PENDING", "constructor", "__proto__"])(

@@ -426,11 +426,26 @@ describe("REQ-031-AC5, AC6 (Decision 0017): the overdue query is idempotent by e
     expect(await reminderRows(t)).toEqual(rows);
 
     // After the reservation has ended a new query would take the loans again and move
-    // the expiry. A retry of the old one is still only a replay.
+    // the expiry. A retry of the old one is still only a replay: it hands out nothing
+    // (the reservation is over) and moves nothing.
     setClock(expiry + 60_000);
-    expect(((await send(t, body)).body as Page).items).toEqual(first.items);
+    const late = (await send(t, body)).body as Page;
+    expect(late.items).toEqual([]);
+    expect(late.nextCursor).toBe(first.nextCursor);
+    expect(late.reminderDateUtc).toBe(first.reminderDateUtc);
     expect(await reminderRows(t)).toEqual(rows);
     expect((await reminderRows(t))[0].reservedUntil).toBe(expiry);
+  });
+
+  it("a late replay returns no loan that already has an outcome", async () => {
+    const { t } = await threeLoans();
+    const body = queryBody({ eventId: retryId, limit: 3 });
+    const first = (await send(t, body)).body as Page;
+    const done = await readJson(await postNow(t, PATHS.remindersWriteback, writebackFor(first.items[0])));
+    expect(done).toMatchObject({ status: 200, body: { ok: true, outcome: "recorded" } });
+
+    const replay = (await send(t, body)).body as Page;
+    expect(replay.items.map((item) => item.requestId)).toEqual([first.items[1].requestId, first.items[2].requestId]);
   });
 
   it("a replay keeps the reminder date of the first answer, even when it arrives after midnight UTC", async () => {

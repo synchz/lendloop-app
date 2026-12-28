@@ -67,8 +67,9 @@ export default defineSchema({
   })
     .index("by_tool_status", ["toolId", "status"])
     .index("by_borrower", ["borrowerId"])
-    // A borrower's open (pending) requests, for the pending-request limits.
-    .index("by_borrower_status", ["borrowerId", "status"])
+    // A borrower's open (pending) requests, for the pending-request limits. The start
+    // date lets the limits leave out requests that have expired (start before today).
+    .index("by_borrower_status", ["borrowerId", "status", "startDate"])
     .index("by_owner", ["ownerId"])
     .index("by_status_endDate", ["status", "endDate"]),
 

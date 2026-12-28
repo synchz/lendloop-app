@@ -71,7 +71,7 @@ describe("the overdue selection in convex/automation.ts", () => {
     expect(query).toMatch(/withIndex\("by_eventId", \(q\) => q\.eq\("eventId", args\.eventId\)\)/);
     expect(query).toMatch(/decideReceipt\(receipt, args\.canonicalPayloadHash\)/);
     expect(query).toMatch(/decision === "reused"\) return \{ ok: false, code: "IDEMPOTENCY_KEY_REUSED" \}/);
-    expect(query).toMatch(/decision === "replay" && receipt !== null\) return replayOverdue\(c, receipt\)/);
+    expect(query).toMatch(/decision === "replay" && receipt !== null\) return replayOverdue\(c, receipt, args\.nowMs\)/);
     const lookup = query.indexOf("overdueQueryReceipts");
     expect(lookup).toBeGreaterThan(-1);
     expect(lookup).toBeLessThan(query.indexOf("readOverdueCursor("));
@@ -100,6 +100,8 @@ describe("the overdue selection in convex/automation.ts", () => {
   it("answers a replay from the stored page only: it rechecks each loan, keeps the stored cursor and date, and writes nothing", () => {
     const replay = receiptCode.slice(receiptCode.indexOf("async function replayOverdue"));
     expect(replay).toMatch(/isOverdueLoan\(loan, receipt\.reminderDateUtc\)/);
+    expect(replay).toMatch(/isStillReservedBy\(row, receipt\.createdAt, nowMs\)/);
+    expect(replay).toMatch(/query\("overdueReminders"\)/);
     expect(replay).toMatch(/nextCursor: receipt\.nextCursor/);
     expect(replay).toMatch(/reminderDateUtc: receipt\.reminderDateUtc/);
     expect(replay).not.toMatch(/db\.(insert|patch|replace|delete)\(|insertReminder|insertQueryReceipt|Date\.now|reservationExpiry/);

@@ -1,5 +1,45 @@
+/*
+ * Colours are set for both schemes, so the page background never depends on the
+ * browser's own default while the link colours follow the scheme. Contrast on the
+ * page background is at least 4.5:1 for text and for links, visited ones included
+ * (light: text about 17:1, link about 8.5:1, visited about 11:1; dark: text about
+ * 16:1, link and visited about 10:1).
+ */
 :root {
   color-scheme: light dark;
+  --page-background: #ffffff;
+  --page-text: #1a1a1a;
+  --link: #0645ad;
+  --link-visited: #551a8b;
+  --link-active: #b00020;
+  background-color: var(--page-background);
+  color: var(--page-text);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page-background: #121212;
+    --page-text: #ececec;
+    --link: #9ec1ff;
+    --link-visited: #d0b3ff;
+    --link-active: #ffb3b8;
+  }
+}
+
+a:link {
+  color: var(--link);
+}
+
+a:visited {
+  color: var(--link-visited);
+}
+
+a:hover {
+  color: var(--link);
+}
+
+a:active {
+  color: var(--link-active);
 }
 
 body {
@@ -12,11 +52,70 @@ main {
   max-width: 40rem;
   margin: 0 auto;
   padding: 4rem 1.5rem;
+  /* A long tool name or reference wraps instead of widening the page. */
+  overflow-wrap: anywhere;
+}
+
+header {
+  padding: 0.5rem 1.5rem;
+  overflow-wrap: anywhere;
+}
+
+img,
+svg,
+video {
+  max-width: 100%;
+  height: auto;
+}
+
+input,
+select,
+textarea {
+  max-width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+}
+
+button {
+  font: inherit;
+  min-height: 2.5rem;
+  padding: 0.25rem 0.75rem;
 }
 
 :focus-visible {
   outline: 3px solid currentColor;
   outline-offset: 2px;
+}
+
+/*
+ * The skip link is the first focusable element on a page. It sits off screen until it
+ * has keyboard focus, then shows on top of the page in the system colours, so it keeps
+ * its contrast in the light and the dark scheme.
+ */
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+}
+
+.skip-link:focus {
+  left: 0.5rem;
+  top: 0.5rem;
+  z-index: 1000;
+  padding: 0.5rem 1rem;
+  background: Canvas;
+  color: CanvasText;
+  border: 2px solid CanvasText;
+}
+
+@media (max-width: 30rem) {
+  main {
+    padding: 2rem 1rem;
+  }
+
+  header {
+    padding: 0.5rem 1rem;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

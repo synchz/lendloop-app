@@ -91,7 +91,8 @@ function Ready({ requests, actions, busyId, error }: MyRequestsViewProps & { req
   return (
     <>
       {errorNote}
-      <p role="status">{`${count} ${count === 1 ? "request" : "requests"} shown.`}</p>
+      {/* Plain text, not a status region: a live refresh must not announce it again. */}
+      <p>{`${count} ${count === 1 ? "request" : "requests"} shown.`}</p>
       <ul aria-label="My requests">
         {requests.map((request) => (
           <li key={request.id}>

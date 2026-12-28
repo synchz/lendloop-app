@@ -89,6 +89,30 @@ export function reservationDecision(existing: ReminderRowState | null, nowMs: nu
 }
 
 /*
+ * Whether a reminder row is still held by the query that was answered at
+ * `queryTimeMs` (the time its reservations were made). Used when that query is
+ * replayed at `nowMs`: a loan stays on the replayed page only while its row is
+ * - still a reservation (no outcome was recorded),
+ * - the one that query made (it was last reserved at that same time and ends where
+ *   a reservation made then ends, so a later query that took the loan over does
+ *   not count), and
+ * - not over (it ends after `nowMs`; at the expiry instant and later it is over).
+ * A missing row, a recorded outcome, an ended reservation and a reservation made by
+ * another query all mean the loan is not held by this query any more.
+ */
+export function isStillReservedBy(
+  row: { outcome: string; receivedAt: number; reservedUntil?: number | undefined } | null,
+  queryTimeMs: number,
+  nowMs: number,
+): boolean {
+  if (row === null || row.outcome !== "reserved") return false;
+  if (row.receivedAt !== queryTimeMs) return false;
+  const until = row.reservedUntil;
+  if (typeof until !== "number" || until !== reservationExpiry(queryTimeMs)) return false;
+  return until > nowMs;
+}
+
+/*
  * True when the loan is approved and its end date is before `today` (a UTC date).
  * Anything else, including an unknown status or a malformed end date, is not
  * overdue. It does not throw.

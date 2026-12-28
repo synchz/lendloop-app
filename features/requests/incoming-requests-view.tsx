@@ -101,7 +101,8 @@ function Ready({
   return (
     <>
       {errorNote}
-      <p role="status">{`${count} ${count === 1 ? "request" : "requests"} shown.`}</p>
+      {/* Plain text, not a status region: a live refresh must not announce it again. */}
+      <p>{`${count} ${count === 1 ? "request" : "requests"} shown.`}</p>
       <ul aria-label="Incoming requests">
         {requests.map((request) => {
           const label = `${request.toolName} from ${request.startDate} to ${request.endDate}`;

@@ -142,7 +142,17 @@ describe("REQ-015: returning from My requests", () => {
       expect(html, status).not.toMatch(/<button/);
     }
     const approved = renderMine({ state: { kind: "ready", requests: [{ ...MINE, status: "approved" }] } });
-    expect(approved).toContain('aria-label="Mark Cordless drill as returned"');
+    expect(approved).toContain('aria-label="Mark returned: Cordless drill"');
+  });
+
+  it("WCAG 2.5.3: the accessible name of Mark returned starts with its visible label", () => {
+    const html = renderMine({ state: { kind: "ready", requests: [{ ...MINE, status: "approved" }] } });
+    const button = html.match(/<button[^>]*>[\s\S]*?<\/button>/)?.[0] ?? "";
+    const visible = button.replace(/<[^>]+>/g, "").trim();
+    const name = /aria-label="([^"]*)"/.exec(button)?.[1] ?? "";
+    expect(visible).toBe("Mark returned");
+    expect(name.startsWith(visible)).toBe(true);
+    expect(name).toContain("Cordless drill");
   });
 
   it("disables the button for the request being sent and shows the server's answer", () => {
@@ -220,7 +230,7 @@ describe("REQ-019-AC2/AC3: Incoming requests rows", () => {
 
   it("offers Mark returned, and no decision, for an approved loan", () => {
     const html = renderIncoming({ state: { kind: "ready", requests: [{ ...INCOMING, status: "approved" }] } });
-    expect(html).toContain('aria-label="Mark Cordless drill as returned"');
+    expect(html).toContain('aria-label="Mark returned: Cordless drill"');
     expect(html).not.toContain("Approve request");
     expect(html).not.toContain("Decline request");
   });

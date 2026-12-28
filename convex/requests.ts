@@ -56,8 +56,10 @@ import type schema from "./schema";
  *   requests in the same mutation: a second pending request for the same tool
  *   with an overlapping range is DUPLICATE_PENDING_REQUEST, and a caller who
  *   already holds LIMITS.MAX_PENDING_REQUESTS_PER_BORROWER pending requests gets
- *   PENDING_REQUEST_LIMIT_REACHED. Other borrowers' pending requests are never
- *   read, so different borrowers may still overlap. A missing tool gives
+ *   PENDING_REQUEST_LIMIT_REACHED. A pending request whose start date is before
+ *   today (UTC) has expired, cannot be approved any more and counts toward neither
+ *   check. Other borrowers' pending requests are never read, so different borrowers
+ *   may still overlap. A missing tool gives
  *   TOOL_NOT_FOUND and a removed one TOOL_REMOVED: listings are visible to every
  *   signed-in user, so this reveals nothing private.
  * - approve: the tool owner only, pending only. Rechecked in the same mutation:
@@ -165,8 +167,10 @@ function toMyRequest(request: RequestDoc, today: string): MyRequest {
 
 /*
  * A short, non-contact label that lets an owner tell borrowers apart. It is a
- * hash of the owner and borrower ids, so it is stable for one owner, differs
- * between owners and cannot be turned back into an id or a subject.
+ * hash of the owner and borrower ids, so it is stable for one owner and differs
+ * between owners. It is not a secret and not a guarantee of anonymity: it is a short,
+ * unsalted hash, so someone who already holds the ids could recompute it and compare.
+ * It carries no id, name or contact detail, and the ids are never sent to the client.
  */
 function borrowerRef(ownerId: string, borrowerId: string): string {
   const text = `${ownerId}:${borrowerId}`;
@@ -199,17 +203,24 @@ export const create = mutationGeneric({
       }),
     );
 
-    // The caller's own open requests, at most the cap: holding that many already
-    // refuses, and a duplicate is looked for in the rows read.
+    // The caller's own open requests that have not expired (start date today or
+    // later), at most the cap: holding that many already refuses, and a duplicate is
+    // looked for in the rows read. An expired pending request can no longer be
+    // approved, so it counts toward neither check; the index range leaves those out
+    // before the cap is applied, so they cannot hide the live ones.
+    const today = todayUtc(now);
     const pending = await c.db
       .query("borrowRequests")
-      .withIndex("by_borrower_status", (q) => q.eq("borrowerId", viewer.user._id).eq("status", "pending"))
+      .withIndex("by_borrower_status", (q) =>
+        q.eq("borrowerId", viewer.user._id).eq("status", "pending").gte("startDate", today),
+      )
       .take(LIMITS.MAX_PENDING_REQUESTS_PER_BORROWER);
     unwrap(
       checkPendingRequestLimits({
         toolId: tool._id,
         startDate: args.startDate,
         endDate: args.endDate,
+        today,
         pending: pending.map((request) => ({
           toolId: request.toolId,
           startDate: request.startDate,
