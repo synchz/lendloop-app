@@ -20,11 +20,13 @@ export default function SignInPage() {
       <>
         <SkipLink />
         <main id={MAIN_CONTENT_ID}>
-          <h1>Sign in</h1>
-          <p role="alert">Sign-in is not available right now. Please try again later.</p>
-          <p>
-            <Link href="/">Back to home</Link>
-          </p>
+          <div className="auth-center">
+            <h1>Sign in</h1>
+            <p role="alert">Sign-in is not available right now. Please try again later.</p>
+            <p>
+              <Link href="/">Back to home</Link>
+            </p>
+          </div>
         </main>
       </>
     );
@@ -34,12 +36,14 @@ export default function SignInPage() {
     <>
       <SkipLink />
       <main id={MAIN_CONTENT_ID}>
-        <h1>Sign in</h1>
-        <SignIn
-          routing="path"
-          path={resolveSignInFormPath(process.env.NEXT_PUBLIC_CLERK_SIGN_IN_URL)}
-          fallbackRedirectUrl={AFTER_SIGN_IN_PATH}
-        />
+        <div className="auth-center">
+          <h1>Sign in</h1>
+          <SignIn
+            routing="path"
+            path={resolveSignInFormPath(process.env.NEXT_PUBLIC_CLERK_SIGN_IN_URL)}
+            fallbackRedirectUrl={AFTER_SIGN_IN_PATH}
+          />
+        </div>
       </main>
     </>
   );

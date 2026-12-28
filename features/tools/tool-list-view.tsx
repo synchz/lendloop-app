@@ -48,8 +48,8 @@ export function ToolListView({ state, category, onCategoryChange, requestableIds
         Availability is for today only and does not reserve a tool for a future date.
       </p>
       {showFilter ? (
-        <p>
-          <label htmlFor="tool-category-filter">Category</label>{" "}
+        <div className="filter-bar">
+          <label htmlFor="tool-category-filter">Category</label>
           <select
             id="tool-category-filter"
             value={category}
@@ -62,7 +62,7 @@ export function ToolListView({ state, category, onCategoryChange, requestableIds
               </option>
             ))}
           </select>
-        </p>
+        </div>
       ) : null}
       <Body state={state} category={category} requestableIds={requestableIds} />
     </section>
@@ -104,26 +104,31 @@ function Body({
       const count = state.tools.length;
       return (
         <>
-          <p role="status">{`${count} ${count === 1 ? "tool" : "tools"} shown.`}</p>
-          <ul aria-label="Tools">
+          <p role="status" className="filter-count">{`${count} ${count === 1 ? "tool" : "tools"} shown.`}</p>
+          <ul className="tools-grid" aria-label="Tools">
             {state.tools.map((tool) => (
-              <li key={tool.id}>
-                <strong>{tool.name}</strong>
-                <br />
-                <span>{`Category: ${labelFor(tool.category)}`}</span>
-                {" · "}
-                <span>{`Condition: ${labelFor(tool.condition)}`}</span>
-                {" · "}
-                <span>{tool.available ? "Available today" : "Not available today"}</span>
+              <li key={tool.id} className="tool-card">
+                <strong className="tool-card-name">{tool.name}</strong>
+                <div className="tool-card-meta">
+                  <span className="badge badge-category">{`Category: ${labelFor(tool.category)}`}</span>
+                  <span className="badge badge-condition">{`Condition: ${labelFor(tool.condition)}`}</span>
+                  <span className={`badge ${tool.available ? "badge-available" : "badge-unavailable"}`}>
+                    {tool.available ? "Available today" : "Not available today"}
+                  </span>
+                </div>
                 {tool.description === "" ? null : (
-                  <p style={{ whiteSpace: "pre-line" }}>{tool.description}</p>
+                  <p className="tool-card-desc" style={{ whiteSpace: "pre-line" }}>{tool.description}</p>
                 )}
                 {requestableIds?.includes(tool.id) ? (
-                  <p>
-                    <Link href={`/tools/${encodeURIComponent(tool.id)}/request`} aria-label={`Request to borrow ${tool.name}`}>
+                  <div className="tool-card-action">
+                    <Link
+                      href={`/tools/${encodeURIComponent(tool.id)}/request`}
+                      aria-label={`Request to borrow ${tool.name}`}
+                      className="btn-request"
+                    >
                       Request to borrow
                     </Link>
-                  </p>
+                  </div>
                 ) : null}
               </li>
             ))}

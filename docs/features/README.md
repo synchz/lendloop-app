@@ -19,3 +19,4 @@ One note per task. Each note uses the same sections: Requirement, Use cases, Acc
 | TASK-QUALITY | [Browser journeys, accessibility checks and carry-forward fixes](TASK-QUALITY.md) |
 | TASK-DOCS | [README, architecture, security, production note, reviewer routes](TASK-DOCS.md) |
 | TASK-FINAL-FOLLOWUP | [Guidance files out of the repository, neutral comments, signed-in journeys and small fixes](TASK-FINAL-FOLLOWUP.md) |
+| TASK-UI-POLISH | [Warm Neighbourhood Tool Library visual design](TASK-UI-POLISH.md) |

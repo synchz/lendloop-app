@@ -103,11 +103,11 @@ function Ready({
       {errorNote}
       {/* Plain text, not a status region: a live refresh must not announce it again. */}
       <p>{`${count} ${count === 1 ? "request" : "requests"} shown.`}</p>
-      <ul aria-label="Incoming requests">
+      <ul className="card-list" aria-label="Incoming requests">
         {requests.map((request) => {
           const label = `${request.toolName} from ${request.startDate} to ${request.endDate}`;
           return (
-            <li key={request.id}>
+            <li key={request.id} className="request-card">
               <RequestSummary
                 toolName={request.toolName}
                 category={request.category}
@@ -118,27 +118,29 @@ function Ready({
                 borrowerRef={request.borrowerRef}
               />
               {request.status === "pending" ? (
-                <p>
+                <div className="card-actions">
                   <button
                     type="button"
+                    className="btn btn-primary"
                     aria-label={`Approve request for ${label}`}
                     disabled={busy}
                     onClick={() => void actions.approve(request.id)}
                   >
                     Approve
-                  </button>{" "}
+                  </button>
                   <button
                     type="button"
+                    className="btn btn-secondary"
                     aria-label={`Decline request for ${label}`}
                     disabled={busy}
                     onClick={() => void actions.decline(request.id)}
                   >
                     Decline
                   </button>
-                </p>
+                </div>
               ) : null}
               {request.status === "approved" ? (
-                <p>
+                <div className="card-actions">
                   <ReturnLoanButton
                     toolName={request.toolName}
                     startDate={request.startDate}
@@ -146,7 +148,7 @@ function Ready({
                     busy={busy}
                     onReturn={() => void actions.markReturned(request.id)}
                   />
-                </p>
+                </div>
               ) : null}
             </li>
           );

@@ -36,10 +36,13 @@ function Body({ state }: { state: PublicToolsState }) {
         return <p role="status">No tools are available right now. Please check back soon.</p>;
       }
       return (
-        <ul aria-label="Available tools">
+        <ul className="tools-grid" aria-label="Available tools">
           {state.tools.map((tool, index) => (
-            <li key={index}>
-              <strong>{tool.name}</strong> <span>Category: {tool.category}</span>
+            <li key={index} className="tool-card">
+              <strong className="tool-card-name">{tool.name}</strong>
+              <div className="tool-card-meta">
+                <span className="badge badge-category">{`Category: ${tool.category}`}</span>
+              </div>
             </li>
           ))}
         </ul>

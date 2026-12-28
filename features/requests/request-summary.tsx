@@ -13,6 +13,16 @@ type Props = {
   borrowerRef?: string;
 };
 
+function statusBadgeClass(status: string): string {
+  switch (status) {
+    case "pending": return "badge badge-pending";
+    case "approved": return "badge badge-approved";
+    case "declined": return "badge badge-declined";
+    case "returned": return "badge badge-returned";
+    default: return "badge badge-declined";
+  }
+}
+
 /*
  * The text of one request row. Fields are read by name, so extra properties
  * (an id, an owner, contact data) are never rendered. The status and the
@@ -21,20 +31,16 @@ type Props = {
 export function RequestSummary({ toolName, category, startDate, endDate, status, overdue, borrowerRef }: Props) {
   return (
     <>
-      <strong>{toolName}</strong>
-      <br />
-      <span>{`Category: ${labelFor(category)}`}</span>
-      {" · "}
-      <span>{`Dates: ${startDate} to ${endDate}`}</span>
-      {" · "}
-      <span>{`Status: ${statusLabel(status)}`}</span>
-      {borrowerRef === undefined ? null : (
-        <>
-          {" · "}
+      <strong className="card-heading">{toolName}</strong>
+      <div className="card-meta">
+        <span className="badge badge-category">{`Category: ${labelFor(category)}`}</span>
+        <span>{`Dates: ${startDate} to ${endDate}`}</span>
+        <span className={statusBadgeClass(status)}>{`Status: ${statusLabel(status)}`}</span>
+        {borrowerRef === undefined ? null : (
           <span>{`Requested by ${borrowerRef}`}</span>
-        </>
-      )}
-      {overdue ? <p>Overdue: the end date has passed. Please return the tool.</p> : null}
+        )}
+      </div>
+      {overdue ? <p className="overdue-note">Overdue: the end date has passed. Please return the tool.</p> : null}
     </>
   );
 }

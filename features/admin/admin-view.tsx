@@ -150,7 +150,7 @@ function Listings({
 }: AdminViewProps & { listings: AdminList<AdminListingRow> }) {
   const busy = busyId !== null;
   return (
-    <section aria-labelledby="admin-listings-heading">
+    <section className="admin-section" aria-labelledby="admin-listings-heading">
       <h2 id="admin-listings-heading">Listings</h2>
       {listings.truncated ? <p>{LIMITED_NOTE}</p> : null}
       {listings.rows.length === 0 ? (
@@ -158,42 +158,42 @@ function Listings({
       ) : (
         <ul aria-labelledby="admin-listings-heading">
           {listings.rows.map((listing) => (
-            <li key={listing.id}>
-              <strong>{listing.name}</strong>
-              <br />
-              <span>{`Category: ${labelFor(listing.category)}`}</span>
-              {" · "}
-              <span>{`Lender: ${listing.lenderRef}`}</span>
-              {listing.lenderTrusted ? (
-                <>
-                  {" · "}
-                  <span>Trusted lender</span>
-                </>
-              ) : null}
+            <li key={listing.id} className="listing-card">
+              <strong className="card-heading">{listing.name}</strong>
+              <div className="card-meta">
+                <span className="badge badge-category">{`Category: ${labelFor(listing.category)}`}</span>
+                <span>{`Lender: ${listing.lenderRef}`}</span>
+                {listing.lenderTrusted ? (
+                  <span className="badge badge-trusted">Trusted lender</span>
+                ) : null}
+              </div>
               {confirmRemoveId === listing.id ? (
-                <div role="group" aria-label={`Confirm removal of ${listing.name}`}>
+                <div className="confirm-group" role="group" aria-label={`Confirm removal of ${listing.name}`}>
                   <p>
                     Remove &ldquo;{listing.name}&rdquo;? It will no longer be listed. Requests and loans on it are
                     kept.
                   </p>
-                  <button type="button" disabled={busy} onClick={() => void actions.confirmRemove(listing.id)}>
-                    Confirm remove
-                  </button>{" "}
-                  <button type="button" disabled={busy} onClick={actions.cancelRemove}>
-                    Cancel
-                  </button>
+                  <div className="form-actions">
+                    <button type="button" className="btn btn-danger" disabled={busy} onClick={() => void actions.confirmRemove(listing.id)}>
+                      Confirm remove
+                    </button>
+                    <button type="button" className="btn btn-secondary" disabled={busy} onClick={actions.cancelRemove}>
+                      Cancel
+                    </button>
+                  </div>
                 </div>
               ) : (
-                <p>
+                <div className="card-actions">
                   <button
                     type="button"
+                    className="btn btn-danger"
                     aria-label={`Remove listing ${listing.name} by ${listing.lenderRef}`}
                     disabled={busy}
                     onClick={() => actions.askRemove(listing.id)}
                   >
                     Remove
                   </button>
-                </p>
+                </div>
               )}
             </li>
           ))}
@@ -206,7 +206,7 @@ function Listings({
 function Loans({ loans }: { loans: AdminList<AdminLoanRow> }) {
   const count = loans.rows.length;
   return (
-    <section aria-labelledby="admin-loans-heading">
+    <section className="admin-section" aria-labelledby="admin-loans-heading">
       <h2 id="admin-loans-heading">All loans</h2>
       {loans.truncated ? <p>{LIMITED_NOTE}</p> : null}
       {count === 0 ? (
@@ -217,18 +217,17 @@ function Loans({ loans }: { loans: AdminList<AdminLoanRow> }) {
           <p>{`${count} ${count === 1 ? "loan" : "loans"} shown.`}</p>
           <ul aria-labelledby="admin-loans-heading">
             {loans.rows.map((loan) => (
-              <li key={loan.id}>
-                <strong>{loan.toolName}</strong>
-                <br />
-                <span>{`Category: ${labelFor(loan.category)}`}</span>
-                {" · "}
-                <span>{`Dates: ${loan.startDate} to ${loan.endDate}`}</span>
-                {" · "}
-                <span>{`Status: ${statusLabel(loan.status)}`}</span>
-                <br />
-                <span>{`Lender: ${loan.lenderRef}`}</span>
-                {" · "}
-                <span>{`Borrower: ${loan.borrowerRef}`}</span>
+              <li key={loan.id} className="request-card">
+                <strong className="card-heading">{loan.toolName}</strong>
+                <div className="card-meta">
+                  <span className="badge badge-category">{`Category: ${labelFor(loan.category)}`}</span>
+                  <span>{`Dates: ${loan.startDate} to ${loan.endDate}`}</span>
+                  <span className={`badge badge-${loan.status === "approved" ? "approved" : loan.status === "returned" ? "returned" : loan.status === "pending" ? "pending" : "declined"}`}>{`Status: ${statusLabel(loan.status)}`}</span>
+                </div>
+                <div className="card-meta">
+                  <span>{`Lender: ${loan.lenderRef}`}</span>
+                  <span>{`Borrower: ${loan.borrowerRef}`}</span>
+                </div>
               </li>
             ))}
           </ul>
@@ -245,7 +244,7 @@ function Lenders({
 }: AdminViewProps & { lenders: AdminList<AdminLenderRow> }) {
   const busy = busyId !== null;
   return (
-    <section aria-labelledby="admin-lenders-heading">
+    <section className="admin-section" aria-labelledby="admin-lenders-heading">
       <h2 id="admin-lenders-heading">Trusted lenders</h2>
       {lenders.truncated ? <p>{LIMITED_NOTE}</p> : null}
       {lenders.rows.length === 0 ? (
@@ -253,14 +252,20 @@ function Lenders({
       ) : (
         <ul aria-labelledby="admin-lenders-heading">
           {lenders.rows.map((lender) => (
-            <li key={lender.id}>
-              <strong>{lender.ref}</strong>
-              {" · "}
-              <span>{lender.trustedLender ? "Trusted lender" : "Not a trusted lender"}</span>
-              <p>
+            <li key={lender.id} className="listing-card">
+              <strong className="card-heading">{lender.ref}</strong>
+              <div className="card-meta">
+                {lender.trustedLender ? (
+                  <span className="badge badge-trusted">Trusted lender</span>
+                ) : (
+                  <span>Not a trusted lender</span>
+                )}
+              </div>
+              <div className="card-actions">
                 {lender.trustedLender ? (
                   <button
                     type="button"
+                    className="btn btn-secondary"
                     aria-label={`Remove mark for trusted lender ${lender.ref}`}
                     disabled={busy}
                     onClick={() => void actions.setTrusted(lender.id, false)}
@@ -270,6 +275,7 @@ function Lenders({
                 ) : (
                   <button
                     type="button"
+                    className="btn btn-primary"
                     aria-label={`Mark trusted for ${lender.ref}`}
                     disabled={busy}
                     onClick={() => void actions.setTrusted(lender.id, true)}
@@ -277,7 +283,7 @@ function Lenders({
                     Mark trusted
                   </button>
                 )}
-              </p>
+              </div>
             </li>
           ))}
         </ul>

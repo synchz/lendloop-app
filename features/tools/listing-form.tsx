@@ -61,9 +61,8 @@ export function ListingForm({ idPrefix, mode, initial, busy, error, onSubmit, on
           {error}
         </p>
       )}
-      <p>
+      <div className="form-row">
         <label htmlFor={`${idPrefix}-name`}>Name</label>
-        <br />
         <input
           id={`${idPrefix}-name`}
           name="name"
@@ -73,10 +72,9 @@ export function ListingForm({ idPrefix, mode, initial, busy, error, onSubmit, on
           onChange={(event) => set("name", event.target.value)}
           aria-describedby={describedBy}
         />
-      </p>
-      <p>
+      </div>
+      <div className="form-row">
         <label htmlFor={`${idPrefix}-category`}>Category</label>
-        <br />
         <select
           id={`${idPrefix}-category`}
           name="category"
@@ -89,10 +87,9 @@ export function ListingForm({ idPrefix, mode, initial, busy, error, onSubmit, on
             </option>
           ))}
         </select>
-      </p>
-      <p>
+      </div>
+      <div className="form-row">
         <label htmlFor={`${idPrefix}-condition`}>Condition</label>
-        <br />
         <select
           id={`${idPrefix}-condition`}
           name="condition"
@@ -105,10 +102,9 @@ export function ListingForm({ idPrefix, mode, initial, busy, error, onSubmit, on
             </option>
           ))}
         </select>
-      </p>
-      <p>
+      </div>
+      <div className="form-row">
         <label htmlFor={`${idPrefix}-description`}>Short description (optional)</label>
-        <br />
         <textarea
           id={`${idPrefix}-description`}
           name="description"
@@ -117,20 +113,17 @@ export function ListingForm({ idPrefix, mode, initial, busy, error, onSubmit, on
           onChange={(event) => set("description", event.target.value)}
           aria-describedby={describedBy}
         />
-      </p>
-      <p>
-        <button type="submit" disabled={busy}>
+      </div>
+      <div className="form-actions">
+        <button type="submit" className="btn btn-primary" disabled={busy}>
           {mode === "create" ? "Add tool" : "Save changes"}
         </button>
         {onCancel === undefined ? null : (
-          <>
-            {" "}
-            <button type="button" onClick={onCancel} disabled={busy}>
-              Cancel
-            </button>
-          </>
+          <button type="button" className="btn btn-secondary" onClick={onCancel} disabled={busy}>
+            Cancel
+          </button>
         )}
-      </p>
+      </div>
     </form>
   );
 }
