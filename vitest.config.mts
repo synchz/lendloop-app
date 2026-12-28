@@ -24,6 +24,7 @@ export default defineConfig({
       "tests/integration/**/*.test.ts",
       "tests/automation/**/*.test.ts",
       "tests/dispatch/**/*.test.ts",
+      "tests/overdue/**/*.test.ts",
     ],
     server: {
       deps: {

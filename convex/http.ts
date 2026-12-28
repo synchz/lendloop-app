@@ -2,7 +2,7 @@ import { httpActionGeneric, httpRouter, makeFunctionReference } from "convex/ser
 import type { GenericActionCtx, GenericDataModel } from "convex/server";
 import type { ObjectType } from "convex/values";
 
-import type { AutomationResult, OverdueQueryPage } from "./automation";
+import type { AutomationResult, OverdueQueryResult } from "./automation";
 import {
   AUTOMATION_PATHS,
   automationCodeFor,
@@ -15,7 +15,7 @@ import {
 } from "./domain/automationContract";
 import { ok, type ErrorCode, type Result } from "./domain/errors";
 import { readWebhookSecret, verifyAutomationRequest, type VerifiedAutomationRequest } from "./lib/signatures";
-import type { applyAutomationCommandArgs, overdueQueryArgs } from "./lib/validators";
+import type { applyAutomationCommandArgs, reserveOverdueArgs } from "./lib/validators";
 
 /*
  * Signed HTTP endpoints for the automation service (contract v1, see
@@ -43,8 +43,8 @@ const applyCommandRef = makeFunctionReference<
   AutomationResult
 >("automation:applyCommand");
 
-const overdueQueryRef = makeFunctionReference<"query", ObjectType<typeof overdueQueryArgs>, OverdueQueryPage>(
-  "automation:overdueQuery",
+const reserveOverdueRef = makeFunctionReference<"mutation", ObjectType<typeof reserveOverdueArgs>, OverdueQueryResult>(
+  "automation:reserveOverdue",
 );
 
 function jsonResponse(status: number, body: Record<string, unknown>): Response {
@@ -118,11 +118,23 @@ http.route({
   handler: signedRoute(AUTOMATION_PATHS.overdueQuery, async (ctx, verified) => {
     const query = parseOverdueQuery(verified.body);
     if (!query.ok) return errorResponse(query.code);
-    const page = await ctx.runQuery(overdueQueryRef, {
+    // Only the page size and the cursor come from the request. The server time is
+    // read here, after the signature check, and passed on: a Convex query must not
+    // read the clock (its result may be cached), and the selection reserves loans,
+    // so it is a mutation. The date, the overdue status and the selection are the
+    // server's. The event id is the body's (verification made it equal to the header)
+    // and the hash is that of the canonical body: with them the mutation answers a
+    // repeat of this query with the same page and refuses the same event id with
+    // another body.
+    const result = await ctx.runMutation(reserveOverdueRef, {
       limit: query.value.limit,
+      eventId: query.value.eventId,
+      canonicalPayloadHash: verified.canonicalPayloadHash,
+      nowMs: Date.now(),
       ...(query.value.cursor === undefined ? {} : { cursor: query.value.cursor }),
     });
-    return jsonResponse(200, { ok: true, ...page });
+    if (!result.ok) return errorResponse(result.code);
+    return jsonResponse(200, { ok: true, ...result.page });
   }),
 });
 

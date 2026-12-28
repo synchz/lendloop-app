@@ -105,7 +105,7 @@ describe("convex/automation.ts", () => {
     expect(automation).not.toMatch(/(?<![A-Za-z])(mutationGeneric|queryGeneric|actionGeneric|httpActionGeneric)\s*\(/);
     expect([...automation.matchAll(/export const (\w+) = (internal\w+Generic)\(/g)].map((match) => `${match[1]}:${match[2]}`)).toEqual([
       "applyCommand:internalMutationGeneric",
-      "overdueQuery:internalQueryGeneric",
+      "reserveOverdue:internalMutationGeneric",
       "claimBatch:internalMutationGeneric",
       "completeDelivery:internalMutationGeneric",
       "dispatchPending:internalActionGeneric",
@@ -125,6 +125,7 @@ describe("convex/automation.ts", () => {
     expect([...automation.matchAll(/db\.insert\(\s*"([A-Za-z]+)"/g)].map((match) => match[1]).sort()).toEqual([
       "automationFailures",
       "automationReceipts",
+      "overdueQueryReceipts",
       "overdueReminders",
     ]);
     expect(automation).not.toMatch(/db\.(replace|delete)\(/);

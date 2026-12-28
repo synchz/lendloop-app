@@ -116,6 +116,7 @@ describe("REQ-023-AC1: reserved tables and indexes", () => {
       "automationReceipts",
       "borrowRequests",
       "notificationOutbox",
+      "overdueQueryReceipts",
       "overdueReminders",
       "tools",
       "users",
@@ -156,6 +157,9 @@ describe("REQ-023-AC1: reserved tables and indexes", () => {
     });
     expect(indexes(schema.tables.overdueReminders)).toEqual({
       by_request_date: ["requestId", "reminderDateUtc"],
+    });
+    expect(indexes(schema.tables.overdueQueryReceipts)).toEqual({
+      by_eventId: ["eventId"],
     });
     expect(indexes(schema.tables.automationFailures)).toEqual({
       by_eventId: ["eventId"],

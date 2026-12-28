@@ -81,18 +81,22 @@ describe("routes: four POST endpoints and nothing else", () => {
 });
 
 describe("REQ-025-AC1: a valid signed request on each route", () => {
-  it("overdue query answers a valid empty page and no overdue data", async () => {
+  it("overdue query answers a valid empty page when nothing is overdue", async () => {
     const t = makeTest();
     const { status, body } = await readJson(await postSigned(t, PATHS.overdueQuery, queryBody()));
     expect(status).toBe(200);
     expect(body).toEqual({ ok: true, schemaVersion: 1, reminderDateUtc: TODAY, items: [], nextCursor: null });
   });
 
-  it("overdue query accepts a cursor and the largest page", async () => {
+  // Changed on purpose by TASK-OVERDUE: the query used to ignore its cursor and always
+  // answer an empty page, so any well-formed cursor was accepted. The cursor now names
+  // a position, so one that this server did not make is refused with a stable code.
+  // The overdue selection itself is tested in tests/overdue and tests/integration/overdue.
+  it("overdue query refuses a cursor it did not issue and accepts the largest page", async () => {
     const t = makeTest();
     const withCursor = await readJson(await postSigned(t, PATHS.overdueQuery, queryBody({ cursor: "abc-1" })));
-    expect(withCursor.status).toBe(200);
-    expect(withCursor.body).toMatchObject({ ok: true, items: [], nextCursor: null });
+    expect(withCursor.status).toBe(400);
+    expect(withCursor.body).toEqual({ ok: false, code: "INVALID_PAYLOAD" });
     expect((await postSigned(t, PATHS.overdueQuery, queryBody({ limit: 100 }))).status).toBe(200);
   });
 

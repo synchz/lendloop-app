@@ -9,8 +9,9 @@ import {
   failureClassValidator,
   outboxPayloadValidator,
   outboxStatusValidator,
+  overdueItemValidator,
   receiptOutcomeValidator,
-  reminderOutcomeValidator,
+  storedReminderOutcomeValidator,
   toolStatusValidator,
 } from "./lib/validators";
 
@@ -126,17 +127,42 @@ export default defineSchema({
     .index("by_operation_key", ["operation", "idempotencyKey"])
     .index("by_eventId", ["eventId"]),
 
-  // The outcome of the one overdue reminder allowed per loan per UTC day.
-  // reminderKey is derived by the server from requestId and reminderDateUtc.
+  // The one overdue reminder allowed per loan per UTC day: one row per
+  // (requestId, reminderDateUtc). reminderKey is derived by the server from
+  // requestId and reminderDateUtc.
+  // The row starts as outcome "reserved" when the overdue selection hands the loan
+  // out, with reservedUntil (epoch ms) as the end of the reservation. The signed
+  // reminder write-back turns that same row into sent, failed or skipped and clears
+  // reservedUntil. A reserved row is not a delivered reminder: only sent, failed and
+  // skipped are outcomes. receivedAt is when the row was last reserved or recorded.
   overdueReminders: defineTable({
     requestId: v.id("borrowRequests"),
     reminderDateUtc: v.string(),
     reminderKey: v.string(),
-    outcome: reminderOutcomeValidator,
+    outcome: storedReminderOutcomeValidator,
     receivedAt: v.number(),
+    reservedUntil: v.optional(v.number()),
     providerRef: v.optional(v.string()),
     errorCode: v.optional(v.string()),
   }).index("by_request_date", ["requestId", "reminderDateUtc"]),
+
+  // The receipt of an overdue query, one row per event id (Convex has no unique
+  // constraint: the internal function reads by_eventId and inserts in one
+  // transaction, so two racing calls conflict on that read and one is retried).
+  // It is written in the same transaction as the reservations the query made. A
+  // repeat of the query with the same event id and the same canonicalPayloadHash
+  // (the SHA-256 of the canonical request body) is answered with the stored page
+  // and reserves nothing; the same event id with another hash is refused. Only a
+  // query that was answered is stored. The items are those of the page, and a replay
+  // checks each loan again. No request body, header or signature is stored.
+  overdueQueryReceipts: defineTable({
+    eventId: v.string(),
+    canonicalPayloadHash: v.string(),
+    reminderDateUtc: v.string(),
+    items: v.array(overdueItemValidator),
+    nextCursor: v.union(v.string(), v.null()),
+    createdAt: v.number(),
+  }).index("by_eventId", ["eventId"]),
 
   // Failures reported by the automation service's error workflow. Identifiers
   // and a stable error code only: never a secret, a payload or contact data.
