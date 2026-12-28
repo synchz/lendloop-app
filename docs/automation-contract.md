@@ -1,8 +1,11 @@
 # Automation contract, version 1
 
-This document defines the events that LendLoop records when a borrow request changes state, who each event is for, and the keys that keep each event unique. It covers the Convex side only: how an event is recorded. Delivery (the dispatcher, the signed endpoints and the n8n workflows) is defined by later tasks and is not part of this contract version.
+This document defines two things that belong to one contract:
 
-The code lives in `convex/domain/events.ts` (pure rules), `convex/lib/outbox.ts` (insertion) and `convex/lib/validators.ts` (stored shape). The table is `notificationOutbox` in `convex/schema.ts`.
+1. The **events** LendLoop records when a borrow request changes state, who each event is for, and the keys that keep each event unique (sections up to [Callers](#callers)).
+2. The **signed HTTP transport** between Convex and the automation service (n8n): headers, canonical JSON, signing, the four inbound endpoints, and the receipt and conflict rules that make retries safe (sections from [Signed transport](#signed-transport-version-1)).
+
+The event code lives in `convex/domain/events.ts` (pure rules), `convex/lib/outbox.ts` (insertion) and `convex/lib/validators.ts` (stored shape). The table is `notificationOutbox` in `convex/schema.ts`. The transport code lives in `convex/domain/canonicalJson.ts`, `convex/domain/automationContract.ts`, `convex/lib/signatures.ts`, `convex/http.ts` and `convex/automation.ts`. The delivery side (the dispatcher that reads the outbox and posts to n8n, and the n8n workflows themselves) is defined by later tasks; see [What each task adds](#what-each-task-adds).
 
 ## Principles
 
@@ -120,8 +123,130 @@ Convex has no integer validator for a plain number, so the stored shape uses `v.
 
 The helper is called by `requests:create` (`borrow_request.created`), `requests:approve` (`borrow_request.approved`), `requests:decline` (`borrow_request.declined`) and `loans:markReturned` (`borrow_request.returned`), each in the same mutation as the state change. A repeated return by a party changes nothing and writes no second event. See [TASK-BORROW](features/TASK-BORROW.md).
 
+## Signed transport, version 1
+
+Every request between Convex and the automation service, in either direction, is signed with one shared secret and checked before anything else happens. The secret is the environment variable `LENDLOOP_WEBHOOK_SECRET` (name only in `.env.example`): in the Convex deployment environment on this side and in the n8n credential store on the other. It is never in code, fixtures, logs or workflow JSON. With it unset or blank, every inbound request is refused with `AUTOMATION_NOT_CONFIGURED` (503) and no signature is ever accepted.
+
+Only the Web Crypto API (`crypto.subtle`) is used, so the same code runs in the Convex runtime and in Node 24. n8n must be checked in its own runtime before the workflows are built (see [What each task adds](#what-each-task-adds)).
+
+### Headers
+
+| Header | Value |
+| --- | --- |
+| `Content-Type` | `application/json`, optionally with the single parameter `charset=utf-8`. Any other media type is `UNSUPPORTED_MEDIA_TYPE` (415). |
+| `X-LendLoop-Timestamp` | Unix time in whole seconds, base 10: `0` or digits with no leading zero, at most 12 digits. No sign, no decimal point, no spaces. |
+| `X-LendLoop-Event-Id` | The stable, opaque event or command id: 1 to 128 printable ASCII characters, no spaces, no `:` and no `.`. It must equal the `eventId` in the body. |
+| `X-LendLoop-Signature` | `v1=` followed by 64 lower case hex characters. Another version prefix, such as `v2=`, is `UNSUPPORTED_VERSION`. |
+
+### What is signed
+
+```
+v1\n<TIMESTAMP>\n<EVENT_ID>\n<UPPER CASE METHOD>\n<EXACT PATH>\n<CANONICAL JSON BODY>
+```
+
+`\n` is a single line feed. The signature is `HMAC-SHA-256(secret, message)` over the UTF-8 bytes, written as lower case hex. The path is the route's own constant (for example `/api/automation/v1/failures`), never taken from the request, so a signature cannot be replayed against another endpoint. The comparison of the signature is constant time.
+
+### Canonical JSON, version 1
+
+The body is the canonical JSON text, sent byte for byte. The receiver refuses a body that is not already canonical, so the signed bytes are the delivered bytes and a parser difference (duplicate keys, number spelling, escapes) cannot change what was signed.
+
+- UTF-8, no byte order mark, no insignificant whitespace.
+- Object keys sorted by Unicode **code point** (not UTF-16 unit) at every level. Arrays keep their order.
+- Strings and keys must be well formed Unicode (a lone surrogate is refused) and are normalized to **NFC**. Two keys equal after normalization are refused.
+- String escaping is that of RFC 8785: `"` and `\` and the characters below U+0020 are escaped (`\b \f \n \r \t`, the rest as lower case `\u00xx`); everything else, including `/`, DEL, U+2028 and non-ASCII text, is written as it is.
+- `true`, `false` and `null` are the JSON literals.
+- Numbers are **safe integers** only, from -(2^53 - 1) to 2^53 - 1, written in base 10 with no plus sign, no leading zero (except `0`), no decimal point and no exponent. Fractions, `NaN`, the infinities and negative zero are refused.
+- `undefined`, functions, symbols, bigints and anything that is not a plain object or array (class instances, `Date`, `Map`) are refused, as is nesting deeper than 32 levels.
+
+The shared golden vectors are in [`tests/integration/contracts/golden-vectors.json`](../tests/integration/contracts/golden-vectors.json). They cover nested key ordering, code point ordering, NFC (values and keys), escaping, integer boundaries, invalid fractions, negative zero, lone surrogates, text that is not its own canonical form, the signed message text, and published SHA-256 and HMAC-SHA-256 test vectors. The TypeScript tests run them in Node (`tests/integration/contracts`) and in the Convex-like edge runtime (`tests/automation`); the n8n workflow tests must pass the same file. No signing key is stored in it: tests draw a fresh random key for each run.
+
+### Checks, in order
+
+A request is refused at the first check that fails, before any side effect, with a stable code:
+
+| Order | Check | Code (HTTP) |
+| --- | --- | --- |
+| 1 | secret configured | `AUTOMATION_NOT_CONFIGURED` (503) |
+| 2 | media type | `UNSUPPORTED_MEDIA_TYPE` (415) |
+| 3 | body at most 16384 bytes | `PAYLOAD_TOO_LARGE` (413) |
+| 4 | header formats and signature version | `INVALID_HEADERS` or `UNSUPPORTED_VERSION` (400) |
+| 5 | body is valid UTF-8 | `INVALID_PAYLOAD` (400) |
+| 6 | timestamp within plus or minus 300 seconds of the server clock (whole seconds) | `STALE_TIMESTAMP` (401) |
+| 7 | HMAC signature | `INVALID_SIGNATURE` (401) |
+| 8 | body is canonical JSON and a plain object | `INVALID_PAYLOAD` (400) |
+| 9 | body `eventId` equals the header | `EVENT_ID_MISMATCH` (400) |
+| 10 | body matches the endpoint's strict schema (unknown keys refused) | `INVALID_PAYLOAD` or `UNSUPPORTED_VERSION` (400) |
+
+The signature is checked before the body is parsed, so an unsigned request learns nothing about the schema.
+
+### Endpoints
+
+Exactly four inbound routes, all `POST`. No `GET` route carries a signed body and there is no generic or unauthenticated webhook. Any other method or path is not routed (404).
+
+| Path | Purpose |
+| --- | --- |
+| `POST /api/automation/v1/overdue/query` | n8n asks for the loans to remind about. |
+| `POST /api/automation/v1/reminders/writeback` | n8n reports the outcome of one reminder. |
+| `POST /api/automation/v1/events/writeback` | n8n reports the delivery outcome of one outbox event. |
+| `POST /api/automation/v1/failures` | n8n's error workflow reports a failure. |
+
+The outbound request, Convex to n8n, is `POST /webhook/lendloop/v1/events` on the URL in `N8N_WEBHOOK_URL`, signed the same way with `signAutomationRequest` (`convex/lib/signatures.ts`). Its body is the event payload above. Responses are not signed; they travel over TLS and carry no data beyond the outcome.
+
+Every body has `schemaVersion: 1` and an `eventId`. Every body is an allowlist: an unlisted key is refused, never dropped. Nothing in any body is an owner, role, trusted flag, availability or overdue status.
+
+- **Overdue query** `{ schemaVersion, eventId, limit (1..100), cursor? }`. `cursor` is 1 to 128 characters from `A-Z a-z 0-9 _ -`. Answer 200: `{ ok: true, schemaVersion: 1, reminderDateUtc, items, nextCursor }`. `reminderDateUtc` is the server's UTC date; n8n cannot choose it. In this version `items` is always empty and `nextCursor` null (see [What each task adds](#what-each-task-adds)). The query is read only, so it has no receipt.
+- **Reminder write-back** `{ schemaVersion, eventId, idempotencyKey, requestId, reminderDateUtc, outcome, providerRef?, errorCode? }`. `outcome` is `sent`, `failed` or `skipped`; `failed` needs `errorCode`, `sent` has none, `skipped` has no `providerRef`. `providerRef` is 1 to 128 printable ASCII characters. `errorCode` is upper case ASCII, at most 64 characters.
+- **Event write-back** `{ schemaVersion, eventId, idempotencyKey, outcome, providerRef?, errorCode? }`. `eventId` is the outbox event the command is about; `idempotencyKey` identifies the command. `outcome` is `sent`, `failed` or `exhausted`; `sent` has no `errorCode`; `failed` and `exhausted` need one and have no `providerRef`.
+- **Failure report** `{ schemaVersion, eventId, idempotencyKey, failureClass, errorCode, workflowId?, executionId?, correlationId? }`. `failureClass` is `transient`, `permanent` or `unknown`. The optional ids are 1 to 128 characters from `A-Z a-z 0-9 _ -`. There is no message, payload or stack field.
+
+`eventId` and `idempotencyKey` are validated separately. The idempotency key is 1 to 200 printable ASCII characters with no spaces; unlike the event id it may contain `:` and `.`, so the outbox key `borrow_request.created:<requestId>` is a valid key.
+
+### Responses
+
+Every response is JSON with `Cache-Control: no-store`. Success: `{ "ok": true, "outcome": "recorded" | "accepted" }` (and, for the query, the page above). Failure: exactly `{ "ok": false, "code": "<CODE>" }`. A code is upper case ASCII, at most 64 characters, and is the only thing a failure says: no message, stack trace, header, signature, secret or echoed input. An unexpected error is `INTERNAL_ERROR` (500).
+
+| Code | HTTP |
+| --- | --- |
+| `INVALID_HEADERS`, `UNSUPPORTED_VERSION`, `INVALID_PAYLOAD`, `EVENT_ID_MISMATCH` | 400 |
+| `INVALID_SIGNATURE`, `STALE_TIMESTAMP` | 401 |
+| `REQUEST_NOT_FOUND`, `EVENT_NOT_FOUND` | 404 |
+| `IDEMPOTENCY_KEY_REUSED`, `CALLBACK_STATE_CONFLICT` | 409 |
+| `PAYLOAD_TOO_LARGE` | 413 |
+| `UNSUPPORTED_MEDIA_TYPE` | 415 |
+| `INTERNAL_ERROR` | 500 |
+| `AUTOMATION_NOT_CONFIGURED` | 503 |
+
+Retry only network errors, timeouts, 429 and retryable 5xx (`INTERNAL_ERROR`, `AUTOMATION_NOT_CONFIGURED`). Every 4xx above is final: fix the request, do not retry it.
+
+### Receipts, idempotency and conflicts
+
+The write-backs are applied by internal functions (`convex/automation.ts`) that are never public. For each `(operation, idempotencyKey)` there is at most one row in `automationReceipts`, holding the SHA-256 (lower case hex) of the canonical body, the `eventId`, the HTTP status (always 200: only successes are stored), the outcome and the time. Convex has no unique constraint: the function reads the `by_operation_key` index and inserts in one transaction, so two racing commands conflict on that read and one is retried.
+
+| Case | Result |
+| --- | --- |
+| First valid command for the key | Applied once, receipt stored in the same transaction, `200` with the outcome. |
+| Same key, same canonical body | `200` with the stored outcome. Nothing is applied again, so a retry after a timeout is safe. A retry may carry a new timestamp and signature: the identity of a command is its body. |
+| Same key, different canonical body | `409` `IDEMPOTENCY_KEY_REUSED`. Nothing changes. |
+| A distinct command that conflicts with recorded state | `409` `CALLBACK_STATE_CONFLICT`. Nothing changes and no receipt is stored, so the same command is evaluated again if retried. |
+
+The same key under another operation is a separate command. The state rules in this version:
+
+- **Event write-back**: an outbox event in a terminal state (`sent` or `exhausted`) cannot be moved. A distinct command whose outcome differs from that state is `CALLBACK_STATE_CONFLICT`; one that agrees is accepted. An unknown `eventId` is `EVENT_NOT_FOUND`. Events that are `pending` or `delivering` accept any outcome.
+- **Reminder write-back**: one reminder per loan per UTC day, unique on `(requestId, reminderDateUtc)` in `overdueReminders`. The server derives overdue status itself: the request must exist (`REQUEST_NOT_FOUND`), be `approved` (or `returned` since) and have an end date before the reminder date. A returned loan is accepted only if its stored `returnedAt` is a finite integer and its UTC date is on or after the reminder date, so a loan returned on the reminder day is accepted; one returned earlier, or a returned row with no `returnedAt`, is `CALLBACK_STATE_CONFLICT`; a reminder dated after the server's UTC date is `INVALID_PAYLOAD`. A second reminder for the same loan and day under a different key is `CALLBACK_STATE_CONFLICT`.
+- **Failure report**: each distinct command stores one `automationFailures` row of ids and a stable error code.
+
+### What each task adds
+
+This version (TASK-CONTRACT) is the foundation: transport, signing, canonical JSON, schemas, receipts and conflict rules for all four paths. The domain behaviour that plugs into `convex/automation.ts` without changing that foundation:
+
+- **TASK-DISPATCH**: the dispatcher that posts outbox events to n8n with `signAutomationRequest`, leases, attempts and retry timing, and the real `events/writeback` effect (moving the outbox row to `sent`, `exhausted` or back to a retry). Today a valid event write-back is validated and receipted, the terminal-state rule is enforced, and the outbox row is not changed.
+- **TASK-OVERDUE**: the overdue selection behind `overdue/query` (today an empty page), the 09:00 UTC cron, and the retry policy for a reminder that failed (today any second reminder for the same loan and day is a conflict).
+- **n8n workflow tasks**: the exported workflows. Before they are built, the n8n Code node must be shown to run the same canonical JSON, SHA-256 and HMAC against `golden-vectors.json`. That check, and the check that exports hold credential references only, are not done here.
+
 ## Not in this version
 
-- The dispatcher, leases and retries, the signed HTTP endpoints and their signature headers, and the n8n workflows.
-- Overdue reminder events and the cron that creates them.
+- The dispatcher, leases and retries, and the n8n workflows.
+- Overdue reminder events, the overdue selection and the cron that creates them.
 - Any user-facing notification text.
+
+See also [security and data minimization](security-and-data-minimization.md) and [TASK-CONTRACT](features/TASK-CONTRACT.md).

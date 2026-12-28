@@ -5,7 +5,11 @@
  * `today` is always derived by the server clock (see ./dates todayUtc); it is
  * never read from a client or from n8n.
  *
- * - Pending requests do not reserve a tool and may overlap each other.
+ * - Pending requests do not reserve a tool and may overlap each other, with one
+ *   exception (Decision 0012): one borrower may not hold two overlapping pending
+ *   requests for the same tool, and may hold at most
+ *   LIMITS.MAX_PENDING_REQUESTS_PER_BORROWER pending requests across all tools.
+ *   Different borrowers may still hold overlapping pending requests.
  * - Only approved loans block overlapping requests.
  * - An approved loan whose end date is before today and that is not returned is
  *   overdue. It makes the tool unavailable and blocks every approval for that
@@ -122,6 +126,37 @@ export function checkCreateRequest(input: {
   });
   if (!dates.ok) return dates;
   return overlapResult(input.approvedLoans, input);
+}
+
+export type PendingRequest = { toolId: string; startDate: string; endDate: string };
+
+/*
+ * Pending-request limits for one borrower (Decision 0012). `pending` are the
+ * caller's own open (pending) requests as read by the server, at most one more
+ * than the cap is needed. A pending request for the same tool with an overlapping
+ * inclusive range is DUPLICATE_PENDING_REQUEST; reaching the cap is
+ * PENDING_REQUEST_LIMIT_REACHED. Declined, approved and returned requests are
+ * not open and must not be passed in.
+ */
+export function checkPendingRequestLimits(input: {
+  toolId: string;
+  startDate: string;
+  endDate: string;
+  pending: readonly PendingRequest[];
+}): Result<true> {
+  const duplicate = input.pending.some(
+    (request) =>
+      request.toolId === input.toolId &&
+      rangesOverlap(
+        { startDate: request.startDate, endDate: request.endDate },
+        { startDate: input.startDate, endDate: input.endDate },
+      ),
+  );
+  if (duplicate) return fail("DUPLICATE_PENDING_REQUEST");
+  if (input.pending.length >= LIMITS.MAX_PENDING_REQUESTS_PER_BORROWER) {
+    return fail("PENDING_REQUEST_LIMIT_REACHED");
+  }
+  return ok(true);
 }
 
 /*

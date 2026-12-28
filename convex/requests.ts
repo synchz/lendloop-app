@@ -6,8 +6,14 @@ import type {
   GenericQueryCtx,
 } from "convex/server";
 
-import { checkApproval, checkCreateRequest, isOverdueLoan, type Loan } from "./domain/availability";
-import type { BorrowStatus } from "./domain/catalog";
+import {
+  checkApproval,
+  checkCreateRequest,
+  checkPendingRequestLimits,
+  isOverdueLoan,
+  type Loan,
+} from "./domain/availability";
+import { LIMITS, type BorrowStatus } from "./domain/catalog";
 import { todayUtc } from "./domain/dates";
 import { actorFor, authorizeTransition } from "./domain/stateMachine";
 import { ensureViewer, requireViewer, type Viewer } from "./lib/identity";
@@ -46,9 +52,14 @@ import type schema from "./schema";
  *   is not the tool owner. The tool must be active; the dates must pass
  *   validateRequestDates; the range must not overlap an approved, unreturned
  *   loan of the tool (future ones included). Pending requests do not reserve the
- *   tool. A missing tool gives TOOL_NOT_FOUND and a removed one TOOL_REMOVED:
- *   listings are visible to every signed-in user, so this reveals nothing
- *   private.
+ *   tool. Pending-request limits (Decision 0012), read from the caller's own open
+ *   requests in the same mutation: a second pending request for the same tool
+ *   with an overlapping range is DUPLICATE_PENDING_REQUEST, and a caller who
+ *   already holds LIMITS.MAX_PENDING_REQUESTS_PER_BORROWER pending requests gets
+ *   PENDING_REQUEST_LIMIT_REACHED. Other borrowers' pending requests are never
+ *   read, so different borrowers may still overlap. A missing tool gives
+ *   TOOL_NOT_FOUND and a removed one TOOL_REMOVED: listings are visible to every
+ *   signed-in user, so this reveals nothing private.
  * - approve: the tool owner only, pending only. Rechecked in the same mutation:
  *   tool still active (TOOL_REMOVED), start date not yet past
  *   (REQUEST_WINDOW_EXPIRED, the request stays pending), no overdue unreturned
@@ -59,8 +70,10 @@ import type schema from "./schema";
  * - decline: the tool owner only, pending only. It does not recheck the tool or
  *   the window, so an owner can always clear a request that can no longer be
  *   approved.
- * - listMine: the caller's own requests (My requests).
- * - listIncoming: requests on tools the caller owns (Incoming requests).
+ * - listMine: the caller's own requests (My requests), newest first, at most
+ *   LIMITS.REQUEST_LIST_LIMIT rows.
+ * - listIncoming: requests on tools the caller owns (Incoming requests), newest
+ *   first, at most LIMITS.REQUEST_LIST_LIMIT rows.
  *
  * Generic refusal: a request that is missing, and a request the caller is not a
  * party to (including any admin who is not a party), both give the same
@@ -186,6 +199,25 @@ export const create = mutationGeneric({
       }),
     );
 
+    // The caller's own open requests, at most the cap: holding that many already
+    // refuses, and a duplicate is looked for in the rows read.
+    const pending = await c.db
+      .query("borrowRequests")
+      .withIndex("by_borrower_status", (q) => q.eq("borrowerId", viewer.user._id).eq("status", "pending"))
+      .take(LIMITS.MAX_PENDING_REQUESTS_PER_BORROWER);
+    unwrap(
+      checkPendingRequestLimits({
+        toolId: tool._id,
+        startDate: args.startDate,
+        endDate: args.endDate,
+        pending: pending.map((request) => ({
+          toolId: request.toolId,
+          startDate: request.startDate,
+          endDate: request.endDate,
+        })),
+      }),
+    );
+
     const requestId = await c.db.insert("borrowRequests", {
       toolId: tool._id,
       borrowerId: viewer.user._id,
@@ -269,7 +301,8 @@ export const listMine = queryGeneric({
     const own = await c.db
       .query("borrowRequests")
       .withIndex("by_borrower", (q) => q.eq("borrowerId", viewer.user._id))
-      .collect();
+      .order("desc")
+      .take(LIMITS.REQUEST_LIST_LIMIT);
     return own.sort(newestFirst).map((request) => toMyRequest(request, today));
   },
 });
@@ -283,7 +316,8 @@ export const listIncoming = queryGeneric({
     const received = await c.db
       .query("borrowRequests")
       .withIndex("by_owner", (q) => q.eq("ownerId", viewer.user._id))
-      .collect();
+      .order("desc")
+      .take(LIMITS.REQUEST_LIST_LIMIT);
     return received.sort(newestFirst).map((request) => ({
       ...toMyRequest(request, today),
       borrowerRef: borrowerRef(request.ownerId, request.borrowerId),

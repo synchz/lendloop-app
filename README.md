@@ -24,14 +24,32 @@ npm ci
 | `npm run dev` | Start the development server |
 | `npm run lint` | Lint with ESLint |
 | `npm run typecheck` | Typecheck with `tsc` |
-| `npm run test:unit` | Run the unit tests with Vitest (this also runs the identity tests) |
-| `npm run test:convex` | Run only the Convex identity and authorization tests |
+| `npm run test:unit` | Run every Vitest suite (identity, domain, Convex functions, automation contract and integration tests) |
+| `npm run test:convex` | Run the Convex function and domain suites, including the automation endpoints (`tests/automation`) |
+| `npm run test:integration` | Run the Node-runtime contract tests: canonical JSON and signing against the shared golden vectors |
 | `npm run build` | Production build |
 
-Environment variable names are listed in `.env.example`. Local Convex and n8n setup is documented as those pieces are added.
+Environment variable names are listed in `.env.example`. Local Convex and n8n setup is documented as those pieces are added. `LENDLOOP_WEBHOOK_SECRET` is the shared signing secret: set it in the Convex deployment environment and in the automation service's credential store, never in code or in the web app's local env file. With it unset, the signed endpoints refuse every request.
+
+## Data minimization
+
+Public data is tool name and category only. Every other surface carries the least its job needs, and nothing that identifies a person by contact detail. The field-level decisions are:
+
+- **Public list**: `name` and `category` of tools that are available today. No id, owner, condition, description or request data.
+- **Signed-in views**: listings show `id`, `name`, `category`, `condition`, `description` and availability (My listings adds a lock flag). Requests show the tool name and category as they were when the request was made, the dates, the status and an overdue flag. An owner sees a short hashed label for each borrower, never an id, name or contact detail. Each request list reads at most 200 rows, newest first.
+- **Admin views**: the same fields plus hashed labels for the lender and borrower and the trusted mark. No subject, issuer or contact data.
+- **Automation events** (Convex to n8n): `schemaVersion`, `eventId`, `eventType`, `occurredAt`, the request's `id`, tool name, category, dates and status, the recipient as a user reference and role, and the idempotency key. No name, email address or phone number. Each workflow receives only the fields it needs.
+- **Automation write-backs** (n8n to Convex): ids, an outcome and stable codes. No message text, payload or recipient. Owner, role, trusted flag, availability and overdue status are never accepted from n8n or the client; Convex derives them.
+- **Errors, logs and stored rows** carry stable codes only. No secret, signature, stack trace or request body is ever logged or returned.
+
+Pending requests are limited so one account cannot flood another's incoming list: at most 10 pending requests per borrower, and no two overlapping pending requests for one tool.
+
+The full table, signing and secret handling are in [Security and data minimization](docs/security-and-data-minimization.md). The signed HTTP contract (headers, canonical JSON, endpoints, receipts and conflicts) is in [Automation contract](docs/automation-contract.md).
 
 ## Documentation
 
 - [Architecture](docs/architecture.md)
+- [Security and data minimization](docs/security-and-data-minimization.md)
+- [Automation contract](docs/automation-contract.md)
 - [Feature notes](docs/features/README.md)
 - [Changelog](CHANGELOG.md)

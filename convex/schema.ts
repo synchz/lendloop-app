@@ -2,11 +2,15 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 
 import {
+  automationOperationValidator,
   borrowStatusValidator,
   categoryValidator,
   conditionValidator,
+  failureClassValidator,
   outboxPayloadValidator,
   outboxStatusValidator,
+  receiptOutcomeValidator,
+  reminderOutcomeValidator,
   toolStatusValidator,
 } from "./lib/validators";
 
@@ -62,6 +66,8 @@ export default defineSchema({
   })
     .index("by_tool_status", ["toolId", "status"])
     .index("by_borrower", ["borrowerId"])
+    // A borrower's open (pending) requests, for the pending-request limits.
+    .index("by_borrower_status", ["borrowerId", "status"])
     .index("by_owner", ["ownerId"])
     .index("by_status_endDate", ["status", "endDate"]),
 
@@ -92,4 +98,50 @@ export default defineSchema({
     .index("by_status_nextAttemptAt", ["status", "nextAttemptAt"])
     .index("by_eventId", ["eventId"])
     .index("by_status_leaseExpiresAt", ["status", "leaseExpiresAt"]),
+
+  // Durable receipt of every write-back the signed endpoints accepted
+  // (docs/automation-contract.md). One row per (operation, idempotencyKey):
+  // Convex has no unique constraint, so the internal function reads
+  // by_operation_key and inserts in one transaction, and two racing commands
+  // conflict on that index read and are retried. canonicalPayloadHash is the
+  // SHA-256 of the canonical request body: the same key with the same hash
+  // replays the stored outcome, the same key with another hash is refused.
+  // Only successful (200) outcomes are stored. No body, secret or contact data.
+  automationReceipts: defineTable({
+    operation: automationOperationValidator,
+    idempotencyKey: v.string(),
+    eventId: v.string(),
+    canonicalPayloadHash: v.string(),
+    responseStatus: v.number(),
+    outcome: receiptOutcomeValidator,
+    createdAt: v.number(),
+  })
+    .index("by_operation_key", ["operation", "idempotencyKey"])
+    .index("by_eventId", ["eventId"]),
+
+  // The outcome of the one overdue reminder allowed per loan per UTC day.
+  // reminderKey is derived by the server from requestId and reminderDateUtc.
+  overdueReminders: defineTable({
+    requestId: v.id("borrowRequests"),
+    reminderDateUtc: v.string(),
+    reminderKey: v.string(),
+    outcome: reminderOutcomeValidator,
+    receivedAt: v.number(),
+    providerRef: v.optional(v.string()),
+    errorCode: v.optional(v.string()),
+  }).index("by_request_date", ["requestId", "reminderDateUtc"]),
+
+  // Failures reported by the automation service's error workflow. Identifiers
+  // and a stable error code only: never a secret, a payload or contact data.
+  automationFailures: defineTable({
+    eventId: v.string(),
+    workflowId: v.optional(v.string()),
+    executionId: v.optional(v.string()),
+    failureClass: failureClassValidator,
+    errorCode: v.string(),
+    receivedAt: v.number(),
+    correlationId: v.optional(v.string()),
+  })
+    .index("by_eventId", ["eventId"])
+    .index("by_receivedAt", ["receivedAt"]),
 });

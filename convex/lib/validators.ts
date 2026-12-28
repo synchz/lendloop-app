@@ -86,6 +86,87 @@ export const outboxPayloadValidator = v.object({
   idempotencyKey: v.string(),
 });
 
+/*
+ * Automation contract v1 (docs/automation-contract.md). The literals mirror
+ * convex/domain/automationContract.ts and a test keeps them identical.
+ *
+ * Every shape is a strict v.object (an unknown key is refused) and none uses
+ * v.any(). Lengths and character sets are checked by the domain parsers, which
+ * the internal functions run again before anything is written.
+ */
+export const automationOperationValidator = v.union(
+  v.literal("reminders.writeback"),
+  v.literal("events.writeback"),
+  v.literal("failures"),
+);
+
+export const reminderOutcomeValidator = v.union(v.literal("sent"), v.literal("failed"), v.literal("skipped"));
+
+export const eventWritebackOutcomeValidator = v.union(
+  v.literal("sent"),
+  v.literal("failed"),
+  v.literal("exhausted"),
+);
+
+export const failureClassValidator = v.union(
+  v.literal("transient"),
+  v.literal("permanent"),
+  v.literal("unknown"),
+);
+
+export const receiptOutcomeValidator = v.union(v.literal("recorded"), v.literal("accepted"));
+
+export const reminderWritebackPayloadValidator = v.object({
+  schemaVersion: v.literal(1),
+  eventId: v.string(),
+  idempotencyKey: v.string(),
+  requestId: v.string(),
+  reminderDateUtc: v.string(),
+  outcome: reminderOutcomeValidator,
+  providerRef: v.optional(v.string()),
+  errorCode: v.optional(v.string()),
+});
+
+export const eventWritebackPayloadValidator = v.object({
+  schemaVersion: v.literal(1),
+  eventId: v.string(),
+  idempotencyKey: v.string(),
+  outcome: eventWritebackOutcomeValidator,
+  providerRef: v.optional(v.string()),
+  errorCode: v.optional(v.string()),
+});
+
+export const failureReportPayloadValidator = v.object({
+  schemaVersion: v.literal(1),
+  eventId: v.string(),
+  idempotencyKey: v.string(),
+  failureClass: failureClassValidator,
+  errorCode: v.string(),
+  workflowId: v.optional(v.string()),
+  executionId: v.optional(v.string()),
+  correlationId: v.optional(v.string()),
+});
+
+// One verified write-back command. The HTTP layer builds it after the signature,
+// the canonical form and the schema have been checked; it is never a public
+// argument.
+export const automationCommandValidator = v.union(
+  v.object({ operation: v.literal("reminders.writeback"), payload: reminderWritebackPayloadValidator }),
+  v.object({ operation: v.literal("events.writeback"), payload: eventWritebackPayloadValidator }),
+  v.object({ operation: v.literal("failures"), payload: failureReportPayloadValidator }),
+);
+
+export const applyAutomationCommandArgs = {
+  // SHA-256 (lower case hex) of the canonical request body.
+  canonicalPayloadHash: v.string(),
+  command: automationCommandValidator,
+};
+
+export const overdueQueryArgs = {
+  limit: v.number(),
+  cursor: v.optional(v.string()),
+};
+
 // Tool content supplied by the owner. Length and text rules: validateToolInput.
 const toolContentArgs = {
   name: v.string(),

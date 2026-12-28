@@ -1,0 +1,159 @@
+{
+  "contract": "lendloop-automation-v1",
+  "notes": [
+    "Shared golden vectors for canonical JSON v1 and the signed message. The TypeScript (Convex and Node) tests and the later n8n workflow tests must pass exactly these vectors.",
+    "valid: parse inputJson as JSON, canonicalize the value, and the result must equal canonical (byte for byte, UTF-8, no BOM).",
+    "invalid: the value parsed from inputJson has no canonical form and must be refused.",
+    "nonCanonicalRaw: a receiver must refuse the text because it is not its own canonical form (or is not JSON at all).",
+    "messages: the signed text is v1, timestamp, event id, upper case method, exact path and the canonical body, joined with line feeds. The HMAC key is never stored here: tests use a fresh random key for every run.",
+    "primitives: published SHA-256 and HMAC-SHA-256 test vectors (FIPS 180-2 and RFC 4231 test case 2). They are public test data, not credentials."
+  ],
+  "canonicalJson": {
+    "valid": [
+      {
+        "name": "nested key ordering at every level, array order kept",
+        "inputJson": "{\"b\":1,\"a\":{\"d\":true,\"c\":null},\"A\":[3,{\"z\":1,\"y\":2}]}",
+        "canonical": "{\"A\":[3,{\"y\":2,\"z\":1}],\"a\":{\"c\":null,\"d\":true},\"b\":1}"
+      },
+      {
+        "name": "insignificant whitespace removed",
+        "inputJson": "{\n\t\"b\": 1,\n\t\"a\": [ ]\n}",
+        "canonical": "{\"a\":[],\"b\":1}"
+      },
+      {
+        "name": "array order is kept and empty containers are compact",
+        "inputJson": "[3,1,2,[ ],{ }]",
+        "canonical": "[3,1,2,[],{}]"
+      },
+      {
+        "name": "literals and small integers",
+        "inputJson": "[true,false,null,0,-1,\"\"]",
+        "canonical": "[true,false,null,0,-1,\"\"]"
+      },
+      {
+        "name": "safe integer boundaries",
+        "inputJson": "[9007199254740991,-9007199254740991,0,1]",
+        "canonical": "[9007199254740991,-9007199254740991,0,1]"
+      },
+      {
+        "name": "keys are ordered by code point, not by UTF-16 unit (U+E000 before U+1F600)",
+        "inputJson": "{\"\\ud83d\\ude00\":1,\"\\ue000\":2}",
+        "canonical": "{\"\ue000\":2,\"\ud83d\ude00\":1}"
+      },
+      {
+        "name": "string values are normalized to NFC",
+        "inputJson": "{\"k\":\"e\\u0301\"}",
+        "canonical": "{\"k\":\"\u00e9\"}"
+      },
+      {
+        "name": "keys are normalized to NFC before they are ordered",
+        "inputJson": "{\"\\u00e9\":1,\"f\":2,\"e\\u0301x\":3}",
+        "canonical": "{\"f\":2,\"\u00e9\":1,\"\u00e9x\":3}"
+      },
+      {
+        "name": "escaping: quote, backslash, line feed, controls below U+0020 (lower case hex)",
+        "inputJson": "{\"s\":\"a\\\"b\\\\c\\nd\\u0001\\u001f\\b\\f\\r\\t\"}",
+        "canonical": "{\"s\":\"a\\\"b\\\\c\\nd\\u0001\\u001f\\b\\f\\r\\t\"}"
+      },
+      {
+        "name": "no escaping for solidus, accents, DEL, U+2028 or emoji",
+        "inputJson": "{\"s\":\"\\/\\u00e9\\u007f\\u2028\\ud83d\\ude00\"}",
+        "canonical": "{\"s\":\"/\u00e9\u007f\u2028\ud83d\ude00\"}"
+      },
+      {
+        "name": "empty nested containers",
+        "inputJson": "{\"a\":{},\"b\":[]}",
+        "canonical": "{\"a\":{},\"b\":[]}"
+      }
+    ],
+    "invalid": [
+      { "name": "fraction 1.5", "inputJson": "{\"n\":1.5}" },
+      { "name": "fraction 0.1", "inputJson": "{\"n\":0.1}" },
+      { "name": "negative zero", "inputJson": "{\"n\":-0}" },
+      { "name": "negative zero with a fraction", "inputJson": "{\"n\":-0.0}" },
+      { "name": "2^53 is above the safe range", "inputJson": "{\"n\":9007199254740992}" },
+      { "name": "-(2^53) is below the safe range", "inputJson": "{\"n\":-9007199254740992}" },
+      { "name": "overflow to infinity", "inputJson": "{\"n\":1e400}" },
+      { "name": "lone high surrogate in a value", "inputJson": "{\"s\":\"\\ud800\"}" },
+      { "name": "lone low surrogate in a value", "inputJson": "{\"s\":\"\\udc00\"}" },
+      { "name": "surrogates in the wrong order", "inputJson": "{\"s\":\"\\ude00\\ud83d\"}" },
+      { "name": "lone surrogate in a key", "inputJson": "{\"\\ud800\":1}" },
+      { "name": "two keys equal after NFC", "inputJson": "{\"\\u00e9\":1,\"e\\u0301\":2}" }
+    ],
+    "nonCanonicalRaw": [
+      { "name": "1.0 is not spelled as 1", "raw": "{\"a\":1.0}" },
+      { "name": "exponent form", "raw": "{\"a\":1e2}" },
+      { "name": "space before a member", "raw": "{ \"a\":1}" },
+      { "name": "space after a colon", "raw": "{\"a\": 1}" },
+      { "name": "keys not in order", "raw": "{\"b\":1,\"a\":2}" },
+      { "name": "duplicate keys", "raw": "{\"a\":1,\"a\":1}" },
+      { "name": "escaped letter that canonical form writes literally", "raw": "{\"a\":\"\\u00e9\"}" },
+      { "name": "not NFC", "raw": "{\"a\":\"e\\u0301\"}" },
+      { "name": "escaped solidus", "raw": "{\"a\":\"\\/\"}" },
+      { "name": "byte order mark", "raw": "\ufeff{\"a\":1}" },
+      { "name": "trailing line feed", "raw": "{\"a\":1}\n" },
+      { "name": "negative zero", "raw": "{\"a\":-0}" },
+      { "name": "trailing comma", "raw": "{\"a\":1,}" },
+      { "name": "unquoted key", "raw": "{a:1}" },
+      { "name": "empty text", "raw": "" },
+      { "name": "not JSON", "raw": "undefined" }
+    ]
+  },
+  "messages": [
+    {
+      "name": "inbound failure report",
+      "timestamp": "1798459200",
+      "eventId": "evt_example_1",
+      "method": "POST",
+      "path": "/api/automation/v1/failures",
+      "body": {
+        "schemaVersion": 1,
+        "eventId": "evt_example_1",
+        "idempotencyKey": "fail:evt_example_1:1",
+        "failureClass": "transient",
+        "errorCode": "TIMEOUT"
+      },
+      "canonicalBody": "{\"errorCode\":\"TIMEOUT\",\"eventId\":\"evt_example_1\",\"failureClass\":\"transient\",\"idempotencyKey\":\"fail:evt_example_1:1\",\"schemaVersion\":1}",
+      "message": "v1\n1798459200\nevt_example_1\nPOST\n/api/automation/v1/failures\n{\"errorCode\":\"TIMEOUT\",\"eventId\":\"evt_example_1\",\"failureClass\":\"transient\",\"idempotencyKey\":\"fail:evt_example_1:1\",\"schemaVersion\":1}"
+    },
+    {
+      "name": "outbound notification event",
+      "timestamp": "1798459200",
+      "eventId": "evt_borrow_request_created_k17abc",
+      "method": "POST",
+      "path": "/webhook/lendloop/v1/events",
+      "body": {
+        "schemaVersion": 1,
+        "eventId": "evt_borrow_request_created_k17abc",
+        "eventType": "borrow_request.created",
+        "occurredAt": 1798459200000,
+        "request": {
+          "id": "k17abc",
+          "toolName": "Cordless drill",
+          "category": "tools",
+          "startDate": "2026-12-30",
+          "endDate": "2027-01-02",
+          "status": "pending"
+        },
+        "recipient": { "userId": "u1", "role": "lender" },
+        "idempotencyKey": "borrow_request.created:k17abc"
+      },
+      "canonicalBody": "{\"eventId\":\"evt_borrow_request_created_k17abc\",\"eventType\":\"borrow_request.created\",\"idempotencyKey\":\"borrow_request.created:k17abc\",\"occurredAt\":1798459200000,\"recipient\":{\"role\":\"lender\",\"userId\":\"u1\"},\"request\":{\"category\":\"tools\",\"endDate\":\"2027-01-02\",\"id\":\"k17abc\",\"startDate\":\"2026-12-30\",\"status\":\"pending\",\"toolName\":\"Cordless drill\"},\"schemaVersion\":1}",
+      "message": "v1\n1798459200\nevt_borrow_request_created_k17abc\nPOST\n/webhook/lendloop/v1/events\n{\"eventId\":\"evt_borrow_request_created_k17abc\",\"eventType\":\"borrow_request.created\",\"idempotencyKey\":\"borrow_request.created:k17abc\",\"occurredAt\":1798459200000,\"recipient\":{\"role\":\"lender\",\"userId\":\"u1\"},\"request\":{\"category\":\"tools\",\"endDate\":\"2027-01-02\",\"id\":\"k17abc\",\"startDate\":\"2026-12-30\",\"status\":\"pending\",\"toolName\":\"Cordless drill\"},\"schemaVersion\":1}"
+    }
+  ],
+  "primitives": {
+    "sha256": [
+      { "input": "", "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" },
+      { "input": "abc", "hex": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" }
+    ],
+    "hmacSha256": [
+      {
+        "name": "RFC 4231 test case 2",
+        "key": "Jefe",
+        "message": "what do ya want for nothing?",
+        "hex": "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+      }
+    ]
+  }
+}

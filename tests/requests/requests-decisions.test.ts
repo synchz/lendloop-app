@@ -305,8 +305,10 @@ describe("REQ-014-AC3/AC4 / REQ-020-AC3: approval rechecks overlap atomically", 
     const toolId = await listTool(w);
     const ids = [];
     for (let day = 10; day <= 14; day += 1) {
-      const caller = day % 2 === 0 ? w.borrower : w.neighbour;
-      ids.push(await createRequest(caller, toolId, `2027-01-${day}`, "2027-01-15"));
+      // One borrower may not hold overlapping pending requests on a tool
+      // (Decision 0012), so the overlapping pending rows are seeded directly.
+      const borrower = day % 2 === 0 ? BORROWER : NEIGHBOUR;
+      ids.push(await seedRequest(w, toolId, { status: "pending", startDate: `2027-01-${day}`, endDate: "2027-01-15", borrower }));
     }
     const results = await Promise.allSettled(
       ids.map((requestId) => w.lender.mutation(anyApi.requests.approve, { requestId })),

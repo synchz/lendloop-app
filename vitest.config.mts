@@ -21,6 +21,8 @@ export default defineConfig({
       "tests/requests/**/*.test.ts",
       "tests/loans/**/*.test.ts",
       "tests/admin/**/*.test.ts",
+      "tests/integration/**/*.test.ts",
+      "tests/automation/**/*.test.ts",
     ],
     server: {
       deps: {

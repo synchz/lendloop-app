@@ -150,14 +150,16 @@ describe("REQ-013-AC4: overlap edge cases", () => {
     ).rejects.toMatchObject({ data: { code: "DATE_OVERLAP" } });
   });
 
-  it("the same borrower may hold two identical pending requests, each with its own event", async () => {
+  it("the same borrower cannot hold two identical pending requests (Decision 0012), and the refusal writes nothing", async () => {
     const { w, toolId } = await world();
-    const first = await createRequest(w.borrower, toolId, "2027-01-10", "2027-01-12");
-    const second = await createRequest(w.borrower, toolId, "2027-01-10", "2027-01-12");
-    expect(second).not.toBe(first);
-    const rows = await outboxRows(w.t);
-    expect(rows).toHaveLength(2);
-    expect(new Set(rows.map((row) => row.dedupeKey)).size).toBe(2);
+    await createRequest(w.borrower, toolId, "2027-01-10", "2027-01-12");
+    const rowsBefore = await allRequests(w.t);
+    const outboxBefore = await outboxRows(w.t);
+    await expect(
+      w.borrower.mutation(anyApi.requests.create, { toolId, startDate: "2027-01-10", endDate: "2027-01-12" }),
+    ).rejects.toMatchObject({ data: { code: "DUPLICATE_PENDING_REQUEST" } });
+    expect(await allRequests(w.t)).toEqual(rowsBefore);
+    expect(await outboxRows(w.t)).toEqual(outboxBefore);
   });
 
   it("a refused creation does not change the rows that already exist", async () => {
