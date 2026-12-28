@@ -109,6 +109,7 @@ async function applyReminder(ctx: WriteCtx, payload: ReminderWriteback, now: num
     endDate: request.endDate,
     reminderDateUtc: payload.reminderDateUtc,
     today: todayUtc(now),
+    returnedAt: request.returnedAt,
   });
   if (!state.ok) return refuse(state.code);
   const existing = await ctx.db

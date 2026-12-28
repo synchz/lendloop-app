@@ -162,7 +162,12 @@ export type World = Awaited<ReturnType<typeof seedWorld>>;
 export async function seedRequest(
   t: T,
   world: World,
-  input: { status: "pending" | "approved" | "declined" | "returned"; startDate: string; endDate: string },
+  input: {
+    status: "pending" | "approved" | "declined" | "returned";
+    startDate: string;
+    endDate: string;
+    returnedAt?: number;
+  },
 ) {
   return t.run(async (ctx) =>
     ctx.db.insert("borrowRequests", {
@@ -174,6 +179,7 @@ export async function seedRequest(
       startDate: input.startDate,
       endDate: input.endDate,
       status: input.status,
+      ...(input.returnedAt === undefined ? {} : { returnedAt: input.returnedAt }),
       createdAt: NOON,
       updatedAt: NOON,
     }),

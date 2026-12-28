@@ -300,7 +300,8 @@ describe("checkReminderWriteback", () => {
   });
 
   it("accepts it for a loan returned since, and for an earlier day", () => {
-    expect(checkReminderWriteback({ ...base, requestStatus: "returned" }).ok).toBe(true);
+    const returnedAt = Date.parse("2026-12-28T08:00:00.000Z");
+    expect(checkReminderWriteback({ ...base, requestStatus: "returned", returnedAt }).ok).toBe(true);
     expect(checkReminderWriteback({ ...base, today: "2026-12-30" }).ok).toBe(true);
   });
 

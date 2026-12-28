@@ -67,7 +67,7 @@ Web Crypto only (`crypto.subtle`), so the same code runs in the Convex runtime a
 
 ### Strict payloads and rules (`convex/domain/automationContract.ts`, pure)
 
-Paths, limits, the HTTP status of every response code, and a strict parser for each of the four bodies (unlisted key refused, never dropped; `eventId` and `idempotencyKey` validated separately; outcome-specific field rules). Pure rules for the receipt decision (`first`, `replay`, `reused`), terminal-state conflicts for event write-backs, and reminder write-backs (overdue is derived from the stored end date and the server date).
+Paths, limits, the HTTP status of every response code, and a strict parser for each of the four bodies (unlisted key refused, never dropped; `eventId` and `idempotencyKey` validated separately; outcome-specific field rules). Pure rules for the receipt decision (`first`, `replay`, `reused`), terminal-state conflicts for event write-backs, and reminder write-backs (overdue is derived from the stored end date and the server date; a returned loan is accepted only if its stored `returnedAt` falls on or after the reminder date, in UTC).
 
 ### Routes (`convex/http.ts`)
 

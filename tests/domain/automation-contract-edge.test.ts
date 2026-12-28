@@ -259,7 +259,9 @@ describe("checkReminderWriteback: overdue status is derived, never supplied", ()
 
   it("accepts an approved or returned loan that ended before the reminder date", () => {
     expect(checkReminderWriteback(loan)).toEqual({ ok: true, value: true });
-    expect(checkReminderWriteback({ ...loan, requestStatus: "returned" })).toEqual({ ok: true, value: true });
+    expect(
+      checkReminderWriteback({ ...loan, requestStatus: "returned", returnedAt: Date.parse("2026-12-28T08:00:00.000Z") }),
+    ).toEqual({ ok: true, value: true });
   });
 
   it("refuses a loan that ends on the reminder date, and accepts it one day later", () => {

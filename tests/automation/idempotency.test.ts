@@ -335,11 +335,77 @@ describe("REQ-033 / CLAUDE.md: overdue status is derived by the server, never ta
     });
   });
 
-  it("accepts a reminder for a loan that has been returned since", async () => {
+  it("accepts a reminder for a loan that has been returned since (returned on the reminder day)", async () => {
+    const t = makeTest();
+    const world = await seedWorld(t);
+    const requestId = await seedRequest(t, world, {
+      status: "returned",
+      startDate: "2026-12-15",
+      endDate: "2026-12-20",
+      returnedAt: Date.parse("2026-12-28T08:00:00.000Z"),
+    });
+    expect(await answer(postSigned(t, PATHS.remindersWriteback, reminderBody(requestId)))).toEqual({
+      status: 200,
+      body: OK_RECORDED,
+    });
+    expect((await writtenRows(t)).reminders).toHaveLength(1);
+  });
+
+  it("accepts a reminder for a loan returned after the reminder day", async () => {
+    const t = makeTest();
+    const world = await seedWorld(t);
+    // The reminder is for 2026-12-27; the loan came back on 2026-12-28.
+    const requestId = await seedRequest(t, world, {
+      status: "returned",
+      startDate: "2026-12-15",
+      endDate: "2026-12-20",
+      returnedAt: Date.parse("2026-12-28T00:00:00.000Z"),
+    });
+    const body = reminderBody(requestId, {
+      reminderDateUtc: "2026-12-27",
+      idempotencyKey: `reminder:${requestId}:2026-12-27`,
+      eventId: `rem_${requestId}_20261227`,
+    });
+    expect(await answer(postSigned(t, PATHS.remindersWriteback, body))).toEqual({ status: 200, body: OK_RECORDED });
+  });
+
+  // A returned loan is only owed a reminder if it was still out on the reminder day.
+  it.each([
+    ["returned before its end date", Date.parse("2026-12-18T10:00:00.000Z")],
+    ["returned after its end date but before the reminder day", Date.parse("2026-12-27T23:59:59.999Z")],
+    ["returned the day after its end date", Date.parse("2026-12-21T00:00:00.000Z")],
+  ])("refuses a reminder for a loan %s", async (_name, returnedAt) => {
+    const t = makeTest();
+    const world = await seedWorld(t);
+    const requestId = await seedRequest(t, world, { status: "returned", startDate: "2026-12-15", endDate: "2026-12-20", returnedAt });
+    expect(await answer(postSigned(t, PATHS.remindersWriteback, reminderBody(requestId)))).toEqual({
+      status: 409,
+      body: CONFLICT,
+    });
+    expect(await writtenRows(t)).toEqual({ receipts: [], reminders: [], failures: [], outbox: [] });
+  });
+
+  it("refuses a reminder for a returned row that has no returnedAt", async () => {
     const t = makeTest();
     const world = await seedWorld(t);
     const requestId = await seedRequest(t, world, { status: "returned", startDate: "2026-12-15", endDate: "2026-12-20" });
-    expect((await answer(postSigned(t, PATHS.remindersWriteback, reminderBody(requestId)))).status).toBe(200);
+    expect(await answer(postSigned(t, PATHS.remindersWriteback, reminderBody(requestId)))).toEqual({
+      status: 409,
+      body: CONFLICT,
+    });
+    expect(await writtenRows(t)).toEqual({ receipts: [], reminders: [], failures: [], outbox: [] });
+  });
+
+  it("uses the stored returnedAt, not the update time, and ignores returnedAt on an approved loan", async () => {
+    const t = makeTest();
+    const { requestId } = await overdueLoan(t);
+    // updatedAt is NOON on the reminder day, so a rule that read it would accept.
+    await t.run(async (ctx) => ctx.db.patch(requestId, { status: "returned", returnedAt: Date.parse("2026-12-21T00:00:00.000Z") }));
+    expect((await answer(postSigned(t, PATHS.remindersWriteback, reminderBody(requestId)))).status).toBe(409);
+
+    const approved = await overdueLoan(t);
+    await t.run(async (ctx) => ctx.db.patch(approved.requestId, { returnedAt: Date.parse("2026-12-18T00:00:00.000Z") }));
+    expect((await answer(postSigned(t, PATHS.remindersWriteback, reminderBody(approved.requestId)))).status).toBe(200);
   });
 
   it("refuses a reminder dated after the server's today", async () => {

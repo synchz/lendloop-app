@@ -12,7 +12,7 @@
  * straight to a Convex function.
  */
 import type { OutboxStatus } from "./catalog";
-import { isBefore, isOverdueOn, isValidDateString } from "./dates";
+import { isBefore, isOverdueOn, isValidDateString, todayUtc } from "./dates";
 import { fail, ok, type ErrorCode, type Failure, type Result } from "./errors";
 import { isSafeId } from "./events";
 
@@ -349,17 +349,39 @@ export function reminderKeyFor(requestId: string, reminderDateUtc: string): stri
  * loan must have been approved (and may since have been returned) and its end
  * date must be before the reminder date. A reminder dated in the future is
  * malformed.
+ *
+ * A returned loan is owed a reminder only if it was still out on the reminder
+ * day, so the stored `returnedAt` decides: it must be present (a finite integer)
+ * and its UTC date must be on or after the reminder date. A loan returned on the
+ * reminder day is accepted; one returned earlier, or a returned row with no
+ * `returnedAt`, is CALLBACK_STATE_CONFLICT. An approved loan does not read it.
  */
 export function checkReminderWriteback(input: {
   requestStatus: string;
   endDate: string;
   reminderDateUtc: string;
   today: string;
+  returnedAt?: number | undefined;
 }): Result<true> {
   if (isBefore(input.today, input.reminderDateUtc)) return invalid();
   if (input.requestStatus !== "approved" && input.requestStatus !== "returned") {
     return fail("CALLBACK_STATE_CONFLICT");
   }
   if (!isOverdueOn(input.endDate, input.reminderDateUtc)) return fail("CALLBACK_STATE_CONFLICT");
+  if (input.requestStatus === "returned" && !wasOutOn(input.returnedAt, input.reminderDateUtc)) {
+    return fail("CALLBACK_STATE_CONFLICT");
+  }
   return ok(true);
+}
+
+// True when returnedAt is a finite integer instant whose UTC date is on or after
+// the reminder date. Anything else, including an instant outside the range of
+// dates, is not.
+function wasOutOn(returnedAt: unknown, reminderDateUtc: string): boolean {
+  if (typeof returnedAt !== "number" || !Number.isSafeInteger(returnedAt)) return false;
+  try {
+    return !isBefore(todayUtc(returnedAt), reminderDateUtc);
+  } catch {
+    return false;
+  }
 }
