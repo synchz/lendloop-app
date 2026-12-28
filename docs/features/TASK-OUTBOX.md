@@ -15,7 +15,7 @@ REQ-030 covers notifications for borrow request activity. This task is the found
 
 - REQ-030-AC1: Convex creates a durable event/outbox record for each relevant transition.
 
-Only the foundation of REQ-030-AC1 is in place: the contract, the stored shape and the insertion helper are done and tested. No borrow mutation exists yet, so no real transition records an event until the borrow request task calls the helper.
+Only the foundation of REQ-030-AC1 is in place: the contract, the stored shape and the insertion helper are done and tested. No borrow mutation existed when this note was written, so no real transition recorded an event until the borrow request task called the helper. That task has since done so: `requests:create`, `approve`, `decline` and `loans:markReturned` each write their event in the same mutation as the state change (see [TASK-BORROW](TASK-BORROW.md)).
 
 ## What was implemented
 
@@ -33,7 +33,7 @@ Only the foundation of REQ-030-AC1 is in place: the contract, the stored shape a
 ## Out of scope and known limits
 
 - Borrow request mutations (create, approve, decline, return) are a separate task and are the callers of the helper.
-- The dispatcher, leases, retries, signed HTTP endpoints, signature checks, crons and n8n workflows are later tasks. Nothing delivers an event yet.
+- The dispatcher, leases, retries, signed HTTP endpoints, signature checks, crons and n8n workflows were later tasks, and nothing delivered an event in this task. They exist now (see [TASK-DISPATCH](TASK-DISPATCH.md) and [TASK-WORKFLOWS](TASK-WORKFLOWS.md)); delivery is to a mock notification, and nothing is sent to a person.
 - Overdue reminders are not events in this contract version.
 - A lender who records a return themselves is still the recipient of the returned event, because the recipient is fixed by event type.
 - Convex cannot require an integer in a plain number field. The helper enforces it before writing, but a row inserted by other code would only be checked as a number.
@@ -57,11 +57,11 @@ Results are recorded by the checks run on the commit. Tests added:
 - `tests/outbox/outbox-contract.test.ts`: validators equal the domain lists, the payload validator is a strict object with exactly the allowed keys and no contact or id fields, the table only gains an optional `payload`, and the helper source has no network call, scheduling, clock, randomness or environment access and writes only to the outbox.
 - `tests/domain/purity.test.ts` now also expects `events.ts` and so checks that it imports only sibling modules and uses no clock, environment or randomness.
 
-Manual evidence still to be recorded: contract review of `docs/automation-contract.md` for REQ-030-AC1 before the dispatcher task starts.
+Manual evidence still to be recorded when this note was written: contract review of `docs/automation-contract.md` for REQ-030-AC1 before the dispatcher task starts. The contract has been reviewed and extended by later tasks (TASK-CONTRACT, TASK-DISPATCH); owner approval of contract version 1 remains open.
 
 ## Follow-ups
 
 - Borrow request task: call `enqueueOutboxEvent` in each lifecycle mutation, after the state change, with the stored request and the mutation's clock reading.
 - Dispatcher task: signed endpoints to lease, deliver and acknowledge pending rows, using the keys and the payload defined here.
-- n8n workflows that send the notifications, resolving contact details through a signed endpoint and never storing them in the outbox.
+- n8n workflows that send the notifications, never storing contact details in the outbox. Done as a mock (TASK-WORKFLOWS): there is no signed contact lookup endpoint, so no real channel exists. A real channel would need one, returning only the destination needed.
 - Decide whether a lender who records a return themselves should still get the returned event.

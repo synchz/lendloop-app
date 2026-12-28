@@ -96,7 +96,7 @@ The limits (batch 10, lease 120 s, 5 attempts, request timeout 10 s, `Retry-Afte
 ## Out of scope and known limits
 
 - **No delivery to a real n8n.** Nothing was sent to n8n. The dispatcher ran against a mocked `fetch` in the tests, and live on local Convex against a local stand-in receiver (see [Tests and evidence](#tests-and-evidence)).
-- **No n8n workflows**, including the error workflow that reports failures (REQ-032-AC1, DEF-017). The workflow must de-duplicate on the event id or idempotency key, and must send an after-acceptance failure to `/failures`.
+- **No n8n workflows in this task**, including the error workflow that reports failures (REQ-032-AC1, DEF-017). The workflow must de-duplicate on the event id or idempotency key, and must send an after-acceptance failure to `/failures`. TASK-WORKFLOWS has since built the three workflows and run them live on `729fe66` (see [TASK-WORKFLOWS](TASK-WORKFLOWS.md)).
 - **No recovery of an exhausted event** (DEF-019). It is inspectable but not replayable (see REQ-032-AC4 above). A replay would reuse the original event id and idempotency key; it is a new admin power and needs an owner decision.
 - **The callback is not bound to an attempt** (see [The signed callback](#the-signed-callback-applyeventwriteback)): an open owner decision.
 - **Rows waiting with `DELIVERY_NOT_CONFIGURED` are not listed** by the admin query; they are visible in the Convex dashboard only.
@@ -148,10 +148,10 @@ Live local run (Decision 0013): on local Convex, against a local stand-in receiv
 
 Not run:
 
-- `npm run validate:workflows` and `npm run test:e2e`: not scripts yet, there are no workflows, and the packet does not list them. Recorded as not run, not passed.
-- **Deferred, live (DEF-016):** one real signed round trip to a running n8n, and that the workflow de-duplicates on the event id or idempotency key.
-- **Deferred, manual (DEF-017):** the n8n error workflow and its failure reports.
-- **Deferred (DEF-018):** live retry exhaustion after five attempts, lease recovery and the signed callback against a running deployment.
+- `npm run validate:workflows` and `npm run test:e2e`: not scripts when this note was written, there were no workflows, and the packet did not list them. Recorded then as not run, not passed. Both scripts exist now (TASK-WORKFLOWS and TASK-QUALITY).
+- **Deferred, live (DEF-016), partly done since:** the live check against n8n 2.50.20 on `729fe66` passed 9 of 9, and n8n de-duplicated the repeat of an event (answered `duplicate`). **Still not run:** a delivery sent by this dispatcher itself to a running n8n, and de-duplication across an n8n restart.
+- **DEF-017, done since (live):** the n8n error workflow ran on a real failure and Convex stored its report (permanent `WRITEBACK_REJECTED` with the event id).
+- **Deferred (DEF-018), partly done since:** the signed callback was exercised live by n8n on `729fe66` (a coordinator check with an outbox row that exists: the run succeeded). **Still not run live:** retry exhaustion after five attempts and lease recovery.
 - **Deferred (DEF-019):** replay of exhausted events, which needs an owner decision.
 
 ## Follow-ups

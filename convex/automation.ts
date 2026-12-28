@@ -37,6 +37,7 @@ import {
   OVERDUE,
   buildOverdueItem,
   isOverdueLoan,
+  isStillReservedBy,
   isValidClockValue,
   isValidPageLimit,
   issueOverdueCursor,
@@ -369,14 +370,18 @@ async function insertQueryReceipt(ctx: WriteCtx, row: QueryReceiptRow): Promise<
  * The answer to a repeat of a query that was already answered (same event id, same
  * body): the stored page, with the date, the items and the next cursor it had. Each
  * stored loan is read again, and one that is no longer an approved loan overdue on the
- * page's date is left out (a returned loan, for example, or one that was deleted). The
- * cursor is kept as it was stored. This writes nothing: no reservation is made,
- * renewed or extended, and no receipt is stored, so a retry never changes which loans
- * are held.
+ * page's date is left out (a returned loan, for example, or one that was deleted). A
+ * loan is also left out unless its reminder row is still reserved by that query
+ * (isStillReservedBy at the passed time): once the reservation has ended, an outcome
+ * was recorded, or a later query took the loan over, a late replay does not hand the
+ * loan out again. The cursor is kept as it was stored. This writes nothing: no
+ * reservation is made, renewed or extended, and no receipt is stored, so a retry never
+ * changes which loans are held.
  */
 async function replayOverdue(
   ctx: WriteCtx,
   receipt: DocumentByName<DataModel, "overdueQueryReceipts">,
+  nowMs: number,
 ): Promise<OverdueQueryResult> {
   const items: OverdueItem[] = [];
   for (const item of receipt.items) {
@@ -384,6 +389,11 @@ async function replayOverdue(
     if (id === null) continue;
     const loan = await ctx.db.get(id);
     if (loan === null || !isOverdueLoan(loan, receipt.reminderDateUtc)) continue;
+    const row = await ctx.db
+      .query("overdueReminders")
+      .withIndex("by_request_date", (q) => q.eq("requestId", id).eq("reminderDateUtc", receipt.reminderDateUtc))
+      .first();
+    if (!isStillReservedBy(row, receipt.createdAt, nowMs)) continue;
     items.push({
       reminderKey: item.reminderKey,
       requestId: item.requestId,
@@ -514,7 +524,7 @@ export const reserveOverdue = internalMutationGeneric({
       .first();
     const decision = decideReceipt(receipt, args.canonicalPayloadHash);
     if (decision === "reused") return { ok: false, code: "IDEMPOTENCY_KEY_REUSED" };
-    if (decision === "replay" && receipt !== null) return replayOverdue(c, receipt);
+    if (decision === "replay" && receipt !== null) return replayOverdue(c, receipt, args.nowMs);
 
     const now = args.nowMs;
     const today = reminderDateFor(now);

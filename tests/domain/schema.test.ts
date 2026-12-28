@@ -147,7 +147,7 @@ describe("REQ-023-AC1: reserved tables and indexes", () => {
     expect(indexes(schema.tables.borrowRequests)).toEqual({
       by_tool_status: ["toolId", "status"],
       by_borrower: ["borrowerId"],
-      by_borrower_status: ["borrowerId", "status"],
+      by_borrower_status: ["borrowerId", "status", "startDate"],
       by_owner: ["ownerId"],
       by_status_endDate: ["status", "endDate"],
     });

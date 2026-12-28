@@ -39,9 +39,9 @@ This task covers all of REQ-021 in code and automated tests. The live signed-in 
   - Listings: active listings only (the ones that can be removed): `id`, `name`, `category`, `lenderId`, `lenderRef`, `lenderTrusted`.
   - Loans: requests in every status, including loans on removed listings: `id`, `toolName` (the snapshot), `category`, `startDate`, `endDate`, `status`, `lenderRef`, `borrowerRef`.
   - Lenders: users: `id`, `ref`, `trustedLender`.
-  - `lenderRef`, `borrowerRef` and `ref` are a short label such as `Neighbour 0A1B2C3`, a hash of the user id that is the same everywhere in the admin views. No subject, issuer, name, email or other contact data is returned. The ids that the page needs to name a target (`lenderId`, the lender `id`) are opaque database ids and are never rendered.
+  - `lenderRef`, `borrowerRef` and `ref` are a short label such as `Neighbour 0A1B2C3`, a hash of the user id that is the same everywhere in the admin views. It is a short, unsalted hash, not a secret and not a guarantee of anonymity: someone who already holds the ids could recompute it and compare. No subject, issuer, name, email or other contact data is returned. The ids that the page needs to name a target (`lenderId`, the lender `id`) are opaque database ids and are never rendered.
 - `admin:markTrusted` and `admin:unmarkTrusted` (`userId`): admin only, for a user that exists (`USER_NOT_FOUND` otherwise). They set or clear the flag; repeating either is idempotent and writes nothing the second time. Which function is called decides the value, so no flag is an argument.
-- `convex/lib/identity.ts`: new `requireAdminAccess`. It does what `requireAdmin` does, but checks the role before looking for a user row, so a signed-in non-admin always gets `FORBIDDEN` whether or not they already have a row. An allowlisted admin without a row gets `USER_NOT_FOUND`, as with `requireAdmin`. `requireAdmin` is unchanged.
+- `convex/lib/identity.ts`: new `requireAdminAccess`. It does what `requireAdmin` does, but checks the role before looking for a user row, so a signed-in non-admin always gets `FORBIDDEN` whether or not they already have a row. An allowlisted admin without a row gets `USER_NOT_FOUND`, as with `requireAdmin`. `requireAdmin` is unchanged. Since TASK-QUALITY `admin:isAdmin` answers such a caller `{ isAdmin: false, setupRequired: true }`, so the page can show a setup message instead of a generic load error; every other admin function still refuses that caller.
 - `convex/lib/validators.ts`: `adminUserArgs` (`userId` only) and `ADMIN_LIST_LIMIT`.
 - `convex/schema.ts`: `users.trustedLender`, an optional boolean (absent means false). Existing rows stay valid. There is still no role field. Only the two trusted functions write it.
 
@@ -63,7 +63,7 @@ The badge grants no extra rights: a trusted lender still cannot remove another p
 
 - Any admin decision on a request, any admin return of a loan, role management, and an admin view of contact data. None exist by design.
 - Hard deletion of a listing, restoring a removed listing, and notifying people about a removal (no event is written).
-- Lists are bounded at 200 rows with a "most recent only" note. There is no paging or search yet; a lender beyond the newest 200 users cannot be reached from the page.
+- Lists are bounded at 200 rows with a "most recent only" note. There is no paging or search yet; a lender beyond the newest 200 users cannot be reached from the page. Since TASK-QUALITY the note says in words that the list stops at 200 entries and that older ones are not shown.
 - The lenders section lists users, not only people with listings; the short label is the only way to tell them apart, matching the label shown next to each listing and loan. There is no name or contact data to show, by design.
 - The admin link in the navigation opens a second Convex client for the signed-in shell. Merge it into one shared client if this becomes a cost.
 - A deployment must set `LENDLOOP_ADMIN_CLERK_IDS` (names only in `.env.example`). With it unset or blank nobody is an admin.

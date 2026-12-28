@@ -9,9 +9,12 @@ import type { AdminLenderRow, AdminListingRow, AdminLoanRow } from "./admin-view
  */
 type List<T> = { rows: T[]; truncated: boolean };
 
-export const isAdminRef = makeFunctionReference<"query", Record<string, never>, { isAdmin: boolean }>(
-  "admin:isAdmin",
-);
+export const isAdminRef = makeFunctionReference<
+  "query",
+  Record<string, never>,
+  // setupRequired is present (true) only for someone on the allowlist with no profile yet.
+  { isAdmin: boolean; setupRequired?: true }
+>("admin:isAdmin");
 
 export const listListingsRef = makeFunctionReference<"query", Record<string, never>, List<AdminListingRow>>(
   "admin:listListings",

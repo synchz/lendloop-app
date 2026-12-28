@@ -162,7 +162,7 @@ n8n export:workflow --id=LendLoopNotify01   --pretty --output=n8n/workflows/requ
 n8n export:workflow --id=LendLoopOverdue1   --pretty --output=n8n/workflows/daily-overdue.json
 ```
 
-An export from n8n carries more than the committed files hold. Before committing it, remove `meta` (it holds an identifier derived from the instance), `staticData` (the remembered keys) and `pinData`, and set `active` to `false`. Then run `npm run validate:workflows`: it fails on a secret-looking value, a populated Authorization header, a signature value, a URL with credentials for a non-local host, pinned or static data, a changed webhook path, a schedule that is not 09:00 UTC, a missing or looping error workflow link, a delivery node that throws or is not followed by a Code node that throws (the failed-run rule above), and a Code node that does not compile.
+An export from n8n carries more than the committed files hold. Before committing it, remove `meta` (it holds an identifier derived from the instance), `staticData` (the remembered keys) and `pinData`, and set `active` to `false`. Then run `npm run validate:workflows`: it fails on an exported `meta` block or any `instanceId`, on a secret-looking value, a populated Authorization header, a signature value, a URL with credentials for a non-local host, pinned or static data, a changed webhook path, a schedule that is not 09:00 UTC, a missing or looping error workflow link, a delivery node that throws or is not followed by a Code node that throws (the failed-run rule above), and a Code node that does not compile.
 
 ## Linking the error workflow
 
@@ -211,6 +211,14 @@ Limits of this memory, which are n8n's:
 
 Convex is where uniqueness is enforced (outbox key, receipts, one reminder per loan and day). The memory in n8n only avoids repeating mock work.
 
+## Known limits
+
+- **The de-duplication in static data is for the mock channel only.** It stops a second mock record. A real delivery channel would need its own idempotency at the provider; this memory is lost with a fresh n8n database and is not safe for concurrent runs.
+- **n8n answers `200` before the mock delivery.** Convex marks the event `sent` on that answer. If n8n stops between the answer and the write-back, the event is `sent` in Convex with no delivery record.
+- **One 09:00 UTC trigger and no catch-up run.** If n8n is down at 09:00 UTC, no run starts for that day and nothing runs the missed day later. The next day's run reminds about every loan that is overdue then.
+- **`N8N_BLOCK_ENV_ACCESS_IN_NODE=false` lets every Code node on that n8n read the whole environment.** Run n8n for LendLoop alone and pass it only the variables it needs.
+- **`Date.now()` inside a Convex query can be cached.** A query that reads the clock may return a result computed at an earlier time until its inputs change. The overdue selection therefore reads the clock in the HTTP action and passes the time in. The request lists (`requests:listMine`, `requests:listIncoming`) compute their overdue flag from the clock inside the query, so that flag can lag until the list is read again.
+
 ## Data in n8n
 
 The workflows set `saveDataSuccessExecution` to `none` for all three, and `saveDataErrorExecution` to `none` for the notification and overdue workflows, whose runs hold a signed webhook request or tool names and borrower references. The error handler keeps its failed runs (its data is the sanitized failure; the Error Trigger input of such a run holds the raw error text, for the n8n administrator only). Manual executions and progress are not saved. Failures are visible in Convex (`admin:listDeliveryFailures`) and, for a report that did not get through, as a failed run of the error handler.
@@ -233,7 +241,7 @@ These need a real n8n and are recorded with the exact n8n version:
 2. In n8n, confirm that `$env`, `require('crypto')`, `Buffer`, `this.helpers.httpRequest` (with `returnFullResponse`, `ignoreHttpStatusErrors`, `disableFollowRedirect`) and `$getWorkflowStaticData` work in a Code node with the settings above, and that the raw body is available from the webhook's binary data. The live check also shows that an object body is parsed and signed inside the task runner (see [How the Code nodes run in n8n 2](#how-the-code-nodes-run-in-n8n-2)).
 3. Send the valid and the refused requests through the webhook (the live check does this), then a signed event for a real outbox row from Convex.
 4. Run the overdue workflow by hand and by its schedule at 09:00 UTC, with several pages, and run it again on the same UTC day; confirm one reminder record per loan and day. Done by hand on n8n 2.50.20 with a temporary every-minute schedule (runs 218 and 219, see above): two pages, then a same-day rerun with no new row. The 09:00 UTC firing was not observed.
-5. Make a run fail (for example a wrong secret on the Convex side) and confirm the failure report in Convex has only ids and a stable code, and that no secret, signature, payload or address appears in the n8n execution data or logs.
+5. Make a run fail (for example a wrong secret on the Convex side) and confirm the failure report in Convex has only ids and a stable code, and that no secret, signature, payload or address appears in the n8n execution data or logs. The first half was done on head `729fe66`: the stored failure report (`automationFailures`) for the valid event of the live check holds the event id, the class `permanent` and the stable code `WRITEBACK_REJECTED`, and nothing else. **Not done:** the second half, a look through the n8n execution data and logs.
 6. The error text that the Error Trigger delivers for an error thrown in a Code node is the message followed by ` [line N]` in n8n 2.50.20 (seen in the live check: `WRITEBACK_REJECTED evt_borrow_request_created_livef5108a976a0d [line 11]`), and the sanitizer reads exactly that. After the fix the live check was run again on head `729fe66`, and the stored failure report (`automationFailures`) has error code `WRITEBACK_REJECTED`, class `permanent` and the event id, not `WORKFLOW_ERROR` and `fail_<execution id>`. Repeat this when the n8n version changes.
 7. Confirm static data is kept across an n8n restart.
 8. After a run that ends as failed (for example the event of the live check), confirm in the n8n database that the static data of `LendLoopNotify01` holds the event and its mock record, and that the same event sent again is answered `duplicate` with no second mock record.

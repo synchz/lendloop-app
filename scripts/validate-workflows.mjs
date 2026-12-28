@@ -13,8 +13,11 @@
  * schedule is not 09:00 UTC, if the error workflow links are missing or can
  * loop, if the notification workflow's delivery node throws or is not followed by
  * the node that ends a failed run (n8n 2.50.20 drops the static data changes of a
- * Code node that throws), or if a Code node does not compile. Problems name the file and the place
- * in it, never the offending value.
+ * Code node that throws), or if a Code node does not compile, or if an export holds
+ * a meta block or an instance id, or if Code node source holds a long high-entropy
+ * string literal, or if the signing secret is read in any way other than through
+ * readEnv ($env or process.env outside readEnv, or its name anywhere else). Problems
+ * name the file and the place in it, never the offending value.
  *
  * Live check (npm run test:integration:live). It needs a running local n8n with
  * the three workflows imported and active, and the same LENDLOOP_WEBHOOK_SECRET
@@ -99,6 +102,7 @@ function walk(file, value, where, problems) {
   }
   for (const [key, entry] of Object.entries(value)) {
     const here = `${where}.${key}`;
+    if (key.toLowerCase() === "instanceid") problems.push(`${file}: ${here} holds an instance id, which identifies the n8n installation`);
     if (typeof entry === "string" && entry !== "") {
       if (SENSITIVE_HEADERS.has(key.toLowerCase())) problems.push(`${file}: ${here} holds a populated ${key} header`);
       else if (SENSITIVE_KEYS.test(key) && !entry.startsWith("=")) problems.push(`${file}: ${here} holds a populated ${key} value`);
@@ -154,6 +158,13 @@ function checkNodes(file, workflow, problems) {
       }
     }
 
+    // Outside the source of a Code node (parameters, expressions, notes) nothing may name the signing secret.
+    const visible = { ...node, parameters: { ...node.parameters } };
+    if (node.type === "n8n-nodes-base.code") delete visible.parameters.jsCode;
+    if (JSON.stringify(visible).includes(SECRET_ENV)) {
+      problems.push(`${file}: node "${node.name}" names the signing secret outside a Code node's readEnv call`);
+    }
+
     if (node.type === "n8n-nodes-base.code") {
       const code = node.parameters.jsCode;
       if (typeof code !== "string") {
@@ -168,6 +179,10 @@ function checkNodes(file, workflow, problems) {
       }
       if (/\bconsole\./.test(code)) problems.push(`${file}: Code node "${node.name}" logs (console), which could write data to the logs`);
       if (/\beval\s*\(/.test(code)) problems.push(`${file}: Code node "${node.name}" evaluates text`);
+      if (hasHighEntropyLiteral(code)) {
+        problems.push(`${file}: Code node "${node.name}" holds a long high-entropy string literal, which could be a secret`);
+      }
+      checkSecretAccess(file, node.name, code, problems);
     }
   });
 
@@ -181,6 +196,86 @@ function checkNodes(file, workflow, problems) {
         }
       }
     }
+  }
+}
+
+/*
+ * Code node source rules.
+ *
+ * High entropy literal: a string literal of 32 or more characters that is made only of key characters, has a letter and
+ * a digit, does not start with "/" (an API path) and has at least 4.2 bits of entropy per character.
+ *
+ * Secret access: the signing secret is read only through readEnv('<name>'). Outside the body of the function readEnv,
+ * $env and process.env are refused, and so is every mention of the secret's name that is not a readEnv call.
+ */
+// The name of the environment variable (a name, never a value), written in parts.
+const SECRET_ENV = ["LENDLOOP", "WEBHOOK", "SECRET"].join("_");
+const STRING_LITERAL = /'((?:[^'\\\r\n]|\\.)*)'|"((?:[^"\\\r\n]|\\.)*)"|`((?:[^`\\]|\\.)*)`/g;
+const KEY_CHARACTERS = /^[A-Za-z0-9+/_=-]+$/;
+
+function entropyPerCharacter(text) {
+  const counts = new Map();
+  for (const character of text) counts.set(character, (counts.get(character) ?? 0) + 1);
+  const length = Array.from(text).length;
+  let bits = 0;
+  for (const count of counts.values()) {
+    const share = count / length;
+    bits -= share * Math.log2(share);
+  }
+  return bits;
+}
+
+function hasHighEntropyLiteral(code) {
+  for (const match of code.matchAll(STRING_LITERAL)) {
+    const text = match[1] ?? match[2] ?? match[3] ?? "";
+    if (
+      text.length >= 32 &&
+      KEY_CHARACTERS.test(text) &&
+      !text.startsWith("/") &&
+      /[A-Za-z]/.test(text) &&
+      /[0-9]/.test(text) &&
+      entropyPerCharacter(text) >= 4.2
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// The source with the body of the first `function readEnv(...) { ... }` taken out. If the body cannot be matched, the
+// source is returned whole, so the rules below then see every use (they fail closed).
+function withoutReadEnv(code) {
+  const start = code.search(/\bfunction\s+readEnv\s*\(/);
+  if (start < 0) return code;
+  const open = code.indexOf("{", start);
+  if (open < 0) return code;
+  let depth = 0;
+  let quote = null;
+  for (let index = open; index < code.length; index += 1) {
+    const character = code[index];
+    if (quote !== null) {
+      if (character === "\\") index += 1;
+      else if (character === quote) quote = null;
+    } else if (character === "'" || character === '"' || character === "`") {
+      quote = character;
+    } else if (character === "{") {
+      depth += 1;
+    } else if (character === "}") {
+      depth -= 1;
+      if (depth === 0) return `${code.slice(0, start)} ${code.slice(index + 1)}`;
+    }
+  }
+  return code;
+}
+
+function checkSecretAccess(file, nodeName, code, problems) {
+  const rest = withoutReadEnv(code);
+  if (/(?<![\w$])\$env(?![\w$])/.test(rest) || /(?<![\w$])process\s*(?:\.\s*env\b|\[)/.test(rest)) {
+    problems.push(`${file}: Code node "${nodeName}" reads the environment ($env or process.env) outside readEnv; the signing secret may be read only through readEnv`);
+  }
+  const allowed = new RegExp(`\\breadEnv\\(\\s*(['"])${SECRET_ENV}\\1\\s*\\)`, "g");
+  if (rest.replace(allowed, "").includes(SECRET_ENV)) {
+    problems.push(`${file}: Code node "${nodeName}" names the signing secret outside a readEnv call; the signing secret may be read only through readEnv`);
   }
 }
 
@@ -293,6 +388,9 @@ export function validateWorkflows(dir) {
     }
     if (parsed.staticData !== undefined && parsed.staticData !== null) {
       problems.push(`${file}: static data must not be exported (it holds remembered keys)`);
+    }
+    if (parsed.meta !== undefined && parsed.meta !== null) {
+      problems.push(`${file}: a meta block must not be exported (it can carry the instance id of the n8n installation)`);
     }
     walk(file, parsed, "$", problems);
   }

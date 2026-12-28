@@ -39,6 +39,9 @@ export type AdminState =
   | { kind: "signed-out" }
   | { kind: "error" }
   | { kind: "not-authorized" }
+  // On the admin list, but the person's profile row does not exist yet. The server
+  // still refuses every admin call until it does, so this only explains what to do.
+  | { kind: "setup-required" }
   | {
       kind: "ready";
       listings: AdminList<AdminListingRow>;
@@ -67,7 +70,11 @@ export type AdminViewProps = {
   error: string | null;
 };
 
-const LIMITED_NOTE = "Only the most recent entries are shown.";
+/** How many rows each admin list holds at most. It mirrors ADMIN_LIST_LIMIT on the server. */
+export const ADMIN_LIST_SHOWN = 200;
+
+// Shown when the server says a list was cut short. There is no paging yet, so say so.
+const LIMITED_NOTE = `Only the most recent entries are shown. This list stops at ${ADMIN_LIST_SHOWN} entries, and older ones are not shown here.`;
 
 /*
  * Presentation only. It lists the data the admin queries return and offers the
@@ -106,6 +113,13 @@ function Body(props: AdminViewProps) {
       return <p role="alert">Could not load the admin tools. Please try again later.</p>;
     case "not-authorized":
       return <p role="alert">You are not allowed to use the admin tools.</p>;
+    case "setup-required":
+      return (
+        <p role="alert">
+          Your account is on the admin list, but your LendLoop profile has not been set up yet. Open{" "}
+          <Link href="/tools">Browse tools</Link> once to set it up, then reload this page.
+        </p>
+      );
     case "ready":
       return <Ready {...props} state={state} />;
   }
@@ -138,7 +152,7 @@ function Listings({
   return (
     <section aria-labelledby="admin-listings-heading">
       <h2 id="admin-listings-heading">Listings</h2>
-      {listings.truncated ? <p role="status">{LIMITED_NOTE}</p> : null}
+      {listings.truncated ? <p>{LIMITED_NOTE}</p> : null}
       {listings.rows.length === 0 ? (
         <p role="status">There are no active listings.</p>
       ) : (
@@ -194,12 +208,13 @@ function Loans({ loans }: { loans: AdminList<AdminLoanRow> }) {
   return (
     <section aria-labelledby="admin-loans-heading">
       <h2 id="admin-loans-heading">All loans</h2>
-      {loans.truncated ? <p role="status">{LIMITED_NOTE}</p> : null}
+      {loans.truncated ? <p>{LIMITED_NOTE}</p> : null}
       {count === 0 ? (
         <p role="status">There are no loans yet.</p>
       ) : (
         <>
-          <p role="status">{`${count} ${count === 1 ? "loan" : "loans"} shown.`}</p>
+          {/* Plain text, not a status region: a live refresh must not announce it again. */}
+          <p>{`${count} ${count === 1 ? "loan" : "loans"} shown.`}</p>
           <ul aria-labelledby="admin-loans-heading">
             {loans.rows.map((loan) => (
               <li key={loan.id}>
@@ -232,7 +247,7 @@ function Lenders({
   return (
     <section aria-labelledby="admin-lenders-heading">
       <h2 id="admin-lenders-heading">Trusted lenders</h2>
-      {lenders.truncated ? <p role="status">{LIMITED_NOTE}</p> : null}
+      {lenders.truncated ? <p>{LIMITED_NOTE}</p> : null}
       {lenders.rows.length === 0 ? (
         <p role="status">There are no lenders yet.</p>
       ) : (

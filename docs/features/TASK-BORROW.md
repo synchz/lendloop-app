@@ -87,7 +87,7 @@ Every successful transition enqueues its event in the same mutation with `enqueu
 ### Views and data minimization
 
 - My requests rows: `id`, `toolName` (snapshot), `category`, `startDate`, `endDate`, `status` and `overdue` (computed from the server clock). No owner, tool id or other user's data.
-- Incoming requests rows: the same plus `borrowerRef`, a label such as `Neighbour 0A1B2C3`. It is a hash of the owner id and the borrower id: stable for one owner, different between owners, and it cannot be turned back into an id, a subject or a contact. There is no name, email or other contact data anywhere in these views.
+- Incoming requests rows: the same plus `borrowerRef`, a label such as `Neighbour 0A1B2C3`. It is a hash of the owner id and the borrower id: stable for one owner and different between owners. It is a short, unsalted hash, not a secret and not a guarantee of anonymity: someone who already holds the ids could recompute it and compare. It holds no id, subject or contact detail, and the ids are never sent to the client. There is no name, email or other contact data anywhere in these views.
 - Both views include settled requests, so an owner can return an approved loan and a borrower can see what happened. Requests on a removed listing stay visible with their snapshot.
 
 ### Interface

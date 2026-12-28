@@ -11,7 +11,7 @@ This task builds the foundation of the contract: the signed versioned HTTP trans
 
 ## Use cases
 
-- The automation service asks `POST /api/automation/v1/overdue/query` for the loans to remind about and gets a valid, empty page (the selection comes with the overdue task).
+- The automation service asks `POST /api/automation/v1/overdue/query` for the loans to remind about and gets a valid, empty page (the selection came with the overdue task: since TASK-OVERDUE the page holds the loans to remind about).
 - After sending a reminder, the service reports `sent`, `failed` or `skipped` to `reminders/writeback`. If the answer is lost, it sends the same command again and gets the same answer without a second record.
 - After delivering an event, the service reports the outcome to `events/writeback`. A command that would move a `sent` or `exhausted` event is refused.
 - A workflow that fails reports it to `failures` with ids and a stable code only.
@@ -79,7 +79,7 @@ New tables, all with strict validators: `automationReceipts` (index `by_operatio
 
 ### Pending-request limits (Decision 0012, `convex/requests.ts`, `convex/domain/availability.ts`, `convex/domain/catalog.ts`)
 
-`requests:create` reads the caller's own pending requests through the new index `by_borrower_status` and refuses `DUPLICATE_PENDING_REQUEST` (same tool, overlapping inclusive range) or `PENDING_REQUEST_LIMIT_REACHED` (already `MAX_PENDING_REQUESTS_PER_BORROWER` = 10). The checks run after the existing ones, so earlier refusals (self-borrow, dates, overlap with an approved loan) keep their codes. Other borrowers' requests are never read. `requests:listMine` and `requests:listIncoming` now read at most `REQUEST_LIST_LIMIT` = 200 rows, newest first, with the same return shape. This answers the TASK-BORROW security review finding SEC-001.
+`requests:create` reads the caller's own pending requests through the new index `by_borrower_status` (since TASK-QUALITY on `borrowerId`, `status` and `startDate`, so a pending request whose start date is before today, UTC, has expired and counts toward neither check) and refuses `DUPLICATE_PENDING_REQUEST` (same tool, overlapping inclusive range) or `PENDING_REQUEST_LIMIT_REACHED` (already `MAX_PENDING_REQUESTS_PER_BORROWER` = 10). The checks run after the existing ones, so earlier refusals (self-borrow, dates, overlap with an approved loan) keep their codes. Other borrowers' requests are never read. `requests:listMine` and `requests:listIncoming` now read at most `REQUEST_LIST_LIMIT` = 200 rows, newest first, with the same return shape. This answers the TASK-BORROW security review finding SEC-001.
 
 ### Event tool name text rule (`convex/domain/events.ts`, `convex/domain/text.ts`)
 
@@ -91,10 +91,10 @@ New tables, all with strict validators: `automationReceipts` (index `by_operatio
 
 ## Out of scope and known limits
 
-- **Not applied yet:** the event write-back validates, receipts and enforces the terminal-state rule, but does not change the outbox row (leases, attempts and retry timing belong to the dispatcher task, which replaces `applyEventWriteback`). Until then a `sent` write-back does not stop a redelivery.
-- **Empty overdue page:** `overdue/query` always answers no items. Nothing should be wired to it until the overdue task.
+- **Not applied yet (changed since):** at the time of this task the event write-back validated, receipted and enforced the terminal-state rule, but did not change the outbox row. TASK-DISPATCH replaced `applyEventWriteback`: the write-back now moves the outbox row (see [TASK-DISPATCH](TASK-DISPATCH.md)).
+- **Empty overdue page (changed since):** at the time of this task `overdue/query` always answered no items. TASK-OVERDUE fills it: the answer now holds the loans to remind about (see [TASK-OVERDUE](TASK-OVERDUE.md)).
 - **Reminder retry policy:** any second reminder for the same loan and day under a new key is `CALLBACK_STATE_CONFLICT`, including after a `failed` one. The overdue task decides whether a failed reminder may be superseded.
-- The read-only overdue query has no receipt: replaying it returns fresh data, which is the point of a query.
+- The overdue query had no receipt when this task was written. Since TASK-OVERDUE it is idempotent by event id and keeps a receipt (`overdueQueryReceipts`): a repeat of the same query returns its stored page, for the loans whose reservation that query still holds (see the [automation contract](../automation-contract.md#replay-of-a-query)).
 - Only successful (200) outcomes are stored. A refused command is evaluated again when retried.
 - Responses are not signed; they travel over TLS and hold only the outcome.
 - The secret is one shared value. Rotation changes both sides at once; there is no second accepted secret.
@@ -128,9 +128,9 @@ Results are recorded by the checks run on the commit. Tests added or changed:
 Not run in this change and still to be recorded:
 
 - **Every check above was written without a shell and has not been run by the author.** The results must come from the verified run on the exact commit.
-- **Deferred, manual: n8n runtime compatibility.** Running the golden vectors in n8n's own Code node (canonical JSON, SHA-256 and HMAC) and confirming it matches.
-- **Deferred, manual: workflow export check.** That an exported workflow holds credential references only, and that workflow execution data holds no secret or personal data.
-- **Deferred, live: the deployed secret** set in both the Convex deployment and the n8n credential store, and one real signed round trip.
+- **n8n runtime compatibility: done since, live.** On head `729fe66` (n8n 2.50.20, local Convex) n8n's own Code nodes signed and verified as the contract says: the live check passed 9 of 9 scenarios, and Convex accepted n8n's signed write-backs (see [TASK-WORKFLOWS](TASK-WORKFLOWS.md)). A literal signature vector from a reference implementation is still not pinned.
+- **Workflow export check: partly done.** The workflows hold no credential references at all (the secret is read from the n8n environment), the validator checks the exports, and an export round trip matched the committed files. Still manual: that the n8n execution data and logs hold no secret or personal data.
+- **The deployed secret:** the same value was set in the Convex deployment and in the environment of the n8n process (not an n8n credential) for the live runs, and signed round trips worked (the overdue run recorded 58 reminders). That it is set nowhere else stays a manual check.
 - **Deferred: owner approval of contract version 1.**
 
 ## Follow-ups

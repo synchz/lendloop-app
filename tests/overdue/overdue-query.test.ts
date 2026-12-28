@@ -824,7 +824,7 @@ describe("the query receipt", () => {
     expect((await queryReceiptRows(t))[0].createdAt).toBe(passed);
   });
 
-  it("answers the same event id and hash with the stored page, whatever the passed time, and writes nothing", async () => {
+  it("answers the same event id and hash with the stored page while the reservation holds, and writes nothing", async () => {
     const { t, world } = await setup();
     await seedApprovedLoans(t, world, ["2026-12-01", "2026-12-02", "2026-12-03"]);
     const args = { limit: 2, eventId: EVENT, canonicalPayloadHash: HASH };
@@ -832,11 +832,76 @@ describe("the query receipt", () => {
     const rows = await reminderRows(t);
     const receipts = await queryReceiptRows(t);
 
-    for (const when of [NOON, NOON + 1_000, AFTER_RESERVATION, MIDNIGHT_START]) {
+    for (const when of [NOON, NOON + 1_000, NOON + THIRTY_MINUTES - 1]) {
       expect(await pageOf(t, args, when)).toEqual(first);
     }
     expect(await reminderRows(t)).toEqual(rows);
     expect(await queryReceiptRows(t)).toEqual(receipts);
+  });
+
+  it("a late replay returns no loan whose reservation has ended, but keeps the stored date and cursor, and writes nothing", async () => {
+    const { t, world } = await setup();
+    await seedApprovedLoans(t, world, ["2026-12-01", "2026-12-02", "2026-12-03"]);
+    const args = { limit: 2, eventId: EVENT, canonicalPayloadHash: HASH };
+    const first = await pageOf(t, args);
+    expect(first.items).toHaveLength(2);
+    const rows = await reminderRows(t);
+    const receipts = await queryReceiptRows(t);
+
+    // The reservation ends at its expiry instant: at that instant and later it is over.
+    for (const when of [NOON + THIRTY_MINUTES, AFTER_RESERVATION, MIDNIGHT_START]) {
+      const late = await pageOf(t, args, when);
+      expect(late.items, String(when)).toEqual([]);
+      expect(late.nextCursor).toBe(first.nextCursor);
+      expect(late.reminderDateUtc).toBe(first.reminderDateUtc);
+    }
+    expect(await reminderRows(t)).toEqual(rows);
+    expect(await queryReceiptRows(t)).toEqual(receipts);
+  });
+
+  it("a replay returns no loan that already has an outcome, and keeps the loans that are still reserved", async () => {
+    const { t, world } = await setup();
+    const ids = await seedApprovedLoans(t, world, ["2026-12-01", "2026-12-02", "2026-12-03"]);
+    const args = { limit: 3, eventId: EVENT, canonicalPayloadHash: HASH };
+    const first = await pageOf(t, args);
+    expect(first.items.map((item) => item.requestId)).toEqual(ids);
+    const rows = await reminderRows(t);
+    await t.run(async (ctx) => {
+      await ctx.db.patch(rows[0]._id, { outcome: "sent", reservedUntil: undefined });
+      await ctx.db.patch(rows[2]._id, { outcome: "failed", reservedUntil: undefined, errorCode: "SMTP_DOWN" });
+    });
+    const replay = await pageOf(t, args, NOON + 1_000);
+    expect(replay.items.map((item) => item.requestId)).toEqual([ids[1]]);
+    expect((await reminderRows(t))[1]).toEqual(rows[1]);
+  });
+
+  it("a replay returns no loan that a later query reserved again after the first reservation ended", async () => {
+    const { t, world } = await setup();
+    const ids = await seedApprovedLoans(t, world, ["2026-12-01", "2026-12-02"]);
+    const args = { limit: 5, eventId: EVENT, canonicalPayloadHash: HASH };
+    const first = await pageOf(t, args);
+    expect(first.items.map((item) => item.requestId)).toEqual(ids);
+
+    // A new query after the reservation has ended takes both loans over.
+    const second = await pageOf(t, { limit: 5 }, AFTER_RESERVATION);
+    expect(second.items.map((item) => item.requestId)).toEqual(ids);
+    const rows = await reminderRows(t);
+
+    // Inside the second reservation the old query is replayed: the loans now belong
+    // to the later query, so the replay hands out none of them and changes nothing.
+    expect((await pageOf(t, args, AFTER_RESERVATION + 1_000)).items).toEqual([]);
+    expect(await reminderRows(t)).toEqual(rows);
+  });
+
+  it("a replay returns no loan whose reservation row is missing", async () => {
+    const { t, world } = await setup();
+    await seedApprovedLoans(t, world, ["2026-12-01", "2026-12-02"]);
+    const args = { limit: 5, eventId: EVENT, canonicalPayloadHash: HASH };
+    const first = await pageOf(t, args);
+    const rows = await reminderRows(t);
+    await t.run(async (ctx) => ctx.db.delete(rows[0]._id));
+    const replay = await pageOf(t, args, NOON + 1_000);
+    expect(replay.items.map((item) => item.requestId)).toEqual([first.items[1].requestId]);
   });
 
   it("answers a replay before it looks at the cursor, which the replayed call has already been through", async () => {

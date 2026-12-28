@@ -80,6 +80,19 @@ function codeNamed(workflow: Workflow, name: string) {
   return node as unknown as { parameters: { jsCode: string } };
 }
 
+// The name of the environment variable that holds the signing secret. It is a name, not a value; it is built from parts.
+const SECRET_NAME = ["LENDLOOP", "WEBHOOK", "SECRET"].join("_");
+// Synthetic, 40 characters, made up here; it is not a real key. Built from parts.
+const HIGH_ENTROPY = ["Zq8Lw3Rt", "Vn5Kx2Jd", "Hc7Bm4Fy", "Gp9Ts6Aa", "Ue1Oi0Sw"].join("");
+
+function nodeWithReadEnv(workflow: Workflow) {
+  const node = workflow.nodes.find(
+    (candidate) => typeof candidate.parameters.jsCode === "string" && candidate.parameters.jsCode.includes("function readEnv("),
+  );
+  if (!node) throw new Error("no Code node defines readEnv");
+  return node as unknown as { parameters: { jsCode: string } };
+}
+
 function scheduleNode(workflow: Workflow) {
   const node = workflow.nodes.find((candidate) => candidate.type.endsWith("scheduleTrigger"));
   if (!node) throw new Error("no schedule node");
@@ -247,6 +260,90 @@ describe("validate:workflows fails, with a message, when", () => {
       },
       "must be followed",
     ],
+    [
+      "an export holds a meta block",
+      (files) => {
+        (files[OVERDUE_FILE] as unknown as Record<string, unknown>).meta = { templateCredsSetupCompleted: true };
+      },
+      "meta block",
+    ],
+    [
+      "an export holds an instance id in its meta block",
+      (files) => {
+        (files[NOTIFY_FILE] as unknown as Record<string, unknown>).meta = { instanceId: "synthetic-instance" };
+      },
+      "instance id",
+    ],
+    [
+      "a node parameter holds an instance id",
+      (files) => addParameter(files[ERRORS_FILE], "instanceId", "synthetic-instance"),
+      "instance id",
+    ],
+    [
+      "Code node source holds a long high-entropy string literal",
+      (files) => {
+        codeNode(files[ERRORS_FILE]).parameters.jsCode += `\nconst kept = '${HIGH_ENTROPY}';`;
+      },
+      "high-entropy",
+    ],
+    [
+      "Code node source holds a long high-entropy literal in double quotes",
+      (files) => {
+        codeNode(files[OVERDUE_FILE]).parameters.jsCode += `\nconst kept = "${HIGH_ENTROPY}";`;
+      },
+      "high-entropy",
+    ],
+    [
+      "Code node source reads the secret through process.env",
+      (files) => {
+        codeNode(files[NOTIFY_FILE]).parameters.jsCode += `\nconst value = process.env.${SECRET_NAME};`;
+      },
+      "outside readEnv",
+    ],
+    [
+      "Code node source reads the secret through $env outside readEnv",
+      (files) => {
+        codeNode(files[ERRORS_FILE]).parameters.jsCode += `\nconst value = $env['${SECRET_NAME}'];`;
+      },
+      "outside readEnv",
+    ],
+    [
+      "Code node source reads another variable through $env outside readEnv",
+      (files) => {
+        codeNode(files[OVERDUE_FILE]).parameters.jsCode += "\nconst value = $env.SOME_OTHER_SETTING;";
+      },
+      "outside readEnv",
+    ],
+    [
+      "a Code node that has readEnv reads the secret through $env instead of readEnv",
+      (files) => {
+        const node = nodeWithReadEnv(files[NOTIFY_FILE]);
+        const before = node.parameters.jsCode;
+        node.parameters.jsCode = before.split(`readEnv('${SECRET_NAME}')`).join(`$env['${SECRET_NAME}']`);
+        expect(node.parameters.jsCode).not.toBe(before);
+      },
+      "outside readEnv",
+    ],
+    [
+      "Code node source names the secret in a string that is not a readEnv call",
+      (files) => {
+        codeNode(files[ERRORS_FILE]).parameters.jsCode += `\nconst name = '${SECRET_NAME}';`;
+      },
+      "names the signing secret",
+    ],
+    [
+      "Code node source passes the secret's name to something other than readEnv",
+      (files) => {
+        const node = nodeWithReadEnv(files[OVERDUE_FILE]);
+        node.parameters.jsCode += `\nconst value = readSecretFrom('${SECRET_NAME}');`;
+      },
+      "names the signing secret",
+    ],
+    [
+      "an expression of a node outside the Code nodes names the secret",
+      (files) => addParameter(files[NOTIFY_FILE], "note", `={{ $env.${SECRET_NAME} }}`),
+      "names the signing secret",
+    ],
   ];
 
   it.each(cases)("%s", (_name, change, fragment) => {
@@ -264,8 +361,90 @@ describe("validate:workflows fails, with a message, when", () => {
     expect(result.output).not.toContain(secret);
   });
 
+  it("does not print the instance id it rejects", () => {
+    const result = validateCopy((files) => {
+      (files[NOTIFY_FILE] as unknown as Record<string, unknown>).meta = { instanceId: "synthetic-instance-value" };
+    });
+    expect(result.status).not.toBe(0);
+    expect(result.output).not.toContain("synthetic-instance-value");
+  });
+
+  it("accepts an export with no meta block, as the real exports have none", () => {
+    for (const file of [NOTIFY_FILE, OVERDUE_FILE, ERRORS_FILE]) {
+      const raw = readFileSync(join(WORKFLOW_DIR, file), "utf8");
+      expect(Object.keys(JSON.parse(raw) as Record<string, unknown>)).not.toContain("meta");
+      expect(raw).not.toMatch(/instanceId/i);
+    }
+  });
+
   it("accepts a local URL with no credentials in a parameter", () => {
     const result = validateCopy((files) => addParameter(files[OVERDUE_FILE], "note", "http://localhost:3211/path"));
+    expect(result.status).toBe(0);
+  });
+
+  it("does not print the long literal or the secret's value it rejects", () => {
+    const literal = validateCopy((files) => {
+      codeNode(files[ERRORS_FILE]).parameters.jsCode += `\nconst kept = '${HIGH_ENTROPY}';`;
+    });
+    expect(literal.status).not.toBe(0);
+    expect(literal.output).not.toContain(HIGH_ENTROPY);
+
+    const access = validateCopy((files) => {
+      codeNode(files[ERRORS_FILE]).parameters.jsCode += `\nconst value = process.env.${SECRET_NAME};`;
+    });
+    expect(access.status).not.toBe(0);
+    expect(access.output).not.toContain(`process.env.${SECRET_NAME}`);
+  });
+});
+
+describe("validate:workflows accepts, for the Code node rules,", () => {
+  const exports = [NOTIFY_FILE, OVERDUE_FILE, ERRORS_FILE];
+
+  it("the committed exports, which read the secret only through readEnv", () => {
+    let readCalls = 0;
+    for (const file of exports) {
+      const workflow = JSON.parse(readFileSync(join(WORKFLOW_DIR, file), "utf8")) as Workflow;
+      for (const node of workflow.nodes) {
+        const code = node.parameters.jsCode;
+        if (typeof code !== "string") continue;
+        readCalls += code.split(`readEnv('${SECRET_NAME}')`).length - 1;
+        // Every mention of the name is a readEnv call, and $env appears only inside the function readEnv.
+        expect(code.split(`readEnv('${SECRET_NAME}')`).join("").includes(SECRET_NAME), `${file} ${node.name}`).toBe(false);
+        expect(code, `${file} ${node.name}`).not.toMatch(/process\s*(\.\s*env|\[)/);
+      }
+    }
+    expect(readCalls).toBeGreaterThan(0);
+    const result = run(WORKFLOW_DIR);
+    expect(result.output).toContain("validate:workflows ok");
+    expect(result.status).toBe(0);
+  });
+
+  it("a long literal that is an API path, has no digit or has low entropy", () => {
+    const result = validateCopy((files) => {
+      codeNode(files[ERRORS_FILE]).parameters.jsCode +=
+        "\nconst qaPath = '/api/automation/v1/reminders/writeback-2027-extra';" +
+        "\nconst qaLetters = 'QwErTyUiOpAsDfGhJkLzXcVbNmZxCvBnQwErTyUi';" +
+        `\nconst qaRepeated = '${"g1".repeat(20)}';` +
+        "\nconst qaSentence = 'a long sentence with spaces, 12 digits and more than thirty-two characters';";
+    });
+    expect(result.output).toContain("validate:workflows ok");
+    expect(result.status).toBe(0);
+  });
+
+  it("another setting read through readEnv, and the secret read through readEnv", () => {
+    const result = validateCopy((files) => {
+      const node = nodeWithReadEnv(files[NOTIFY_FILE]);
+      node.parameters.jsCode += `\nconst qaSite = readEnv('LENDLOOP_CONVEX_SITE_URL');\nconst qaAgain = readEnv("${SECRET_NAME}");`;
+    });
+    expect(result.output).toContain("validate:workflows ok");
+    expect(result.status).toBe(0);
+  });
+
+  it("words that only look like an environment read", () => {
+    const result = validateCopy((files) => {
+      codeNode(files[ERRORS_FILE]).parameters.jsCode += "\nconst qaProcessed = { env: 1 };\nconst qaNote = qaProcessed.env;";
+    });
+    expect(result.output).toContain("validate:workflows ok");
     expect(result.status).toBe(0);
   });
 });

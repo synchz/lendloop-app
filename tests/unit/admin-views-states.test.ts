@@ -88,6 +88,7 @@ const NON_READY: AdminState[] = [
   { kind: "signed-out" },
   { kind: "error" },
   { kind: "not-authorized" },
+  { kind: "setup-required" },
 ];
 
 describe("REQ-021-AC5: states other than ready show no data, controls or badge", () => {

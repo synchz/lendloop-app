@@ -120,7 +120,7 @@ function LiveAdmin() {
   if (gate === "signed-out") state = { kind: "signed-out" };
   else if (gate === "failed") state = { kind: "error" };
   else if (gate === "loading" || who === undefined) state = { kind: "loading" };
-  else if (!who.isAdmin) state = { kind: "not-authorized" };
+  else if (!who.isAdmin) state = who.setupRequired === true ? { kind: "setup-required" } : { kind: "not-authorized" };
   else if (listings === undefined || loans === undefined || lenders === undefined) state = { kind: "loading" };
   else state = { kind: "ready", listings, loans, lenders };
 
