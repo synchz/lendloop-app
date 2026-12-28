@@ -65,7 +65,7 @@ No automation body, and no client argument, may supply an owner, role, trusted f
 - **Admin lists, My requests and Incoming requests stop at 200 rows**, newest first, with no paging.
 - **Expired pending requests still show as pending** in the owner's incoming list; approval is refused.
 - Hash labels for neighbours and lenders are short and unsalted, so they are not a secret.
-- No rate limiting beyond the pending-request caps and the body size limit. See the [production note](production.md).
+- No rate limiting beyond the pending-request caps and the body size limit. See the [production note](production-note.md).
 
 ## Not covered here
 

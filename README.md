@@ -24,7 +24,7 @@ Next.js App Router, TypeScript, Clerk (sign-in), Convex (data and every business
 | A Clerk **development** instance | free tier | real sign-in only |
 | Docker with Compose v2 | any current | only the Docker Compose route below |
 
-No paid service is needed. The Clerk, Convex and n8n free or self-hosted tiers are enough; see [docs/production.md](docs/production.md) for what changes at production scale.
+No paid service is needed. The Clerk, Convex and n8n free or self-hosted tiers are enough; see [docs/production-note.md](docs/production-note.md) for what changes at production scale.
 
 ## Route A: no Docker (the route that has been run)
 
@@ -34,8 +34,9 @@ All commands from the repository root.
 2. **Environment file.** `cp .env.example .env.local` and fill in values locally. `.env.local` is ignored by git; never commit values. The names are listed in [Environment variable names](#environment-variable-names).
 3. **Local Convex.** Run `npx convex dev`. When it asks, choose the local deployment that needs no account. It prints the deployment URL (put it in `NEXT_PUBLIC_CONVEX_URL`) and the HTTP actions address (put it in `LENDLOOP_CONVEX_SITE_URL`). Keep it running; it pushes `convex/` as you edit.
 4. **Backend settings in the Convex deployment** (not in `.env.local`). Use `npx convex env set <NAME> <value>` for `LENDLOOP_WEBHOOK_SECRET` (random, at least 32 bytes), `N8N_WEBHOOK_URL` (`http://127.0.0.1:5678` for a local n8n), `LENDLOOP_ADMIN_CLERK_IDS` (your Clerk user ID, once you have one) and `CLERK_JWT_ISSUER_DOMAIN`.
-5. **Clerk development instance.** Create an application in the Clerk dashboard (free), enable email sign-in, create a JWT template named `convex` as Clerk's Convex guide describes, and copy the publishable key and secret key into `.env.local`. Put the template's issuer domain in `CLERK_JWT_ISSUER_DOMAIN` (both in `.env.local` and in the Convex deployment). Without Clerk keys the app still runs, but every protected route sends the visitor to a sign-in page that says sign-in is not available.
-6. **Local n8n.** Start n8n with the settings in [n8n/README.md](n8n/README.md#required-n8n-settings) in its environment (at least `LENDLOOP_WEBHOOK_SECRET` with the same value as Convex, `LENDLOOP_CONVEX_SITE_URL`, `N8N_BLOCK_ENV_ACCESS_IN_NODE=false`, `NODE_FUNCTION_ALLOW_BUILTIN=crypto`, `N8N_RUNNERS_TASK_TIMEOUT=300`, `GENERIC_TIMEZONE=UTC`, `TZ=UTC`), for example `npx n8n@2.50.20`. Import the three workflows, the error handler first:
+   **Warning:** a value typed on the command line can stay in your shell history and be visible in the process list while the command runs. For the signing secret, avoid typing it inline: read it from a prompt or a file into a shell variable that is not exported and not echoed, then pass the variable, for example `read -rs LENDLOOP_SECRET` followed by `npx convex env set LENDLOOP_WEBHOOK_SECRET "$LENDLOOP_SECRET"`. The variable expands in your shell, so the value is still passed as an argument and can show in the process list for a moment; it stays out of the history. Check `npx convex env set --help` for an option that reads from a file or from standard input before relying on one. The Convex dashboard (Settings, Environment Variables) is another way that never puts the value on a command line.
+5. **Clerk development instance.** Create an application in the Clerk dashboard (free), enable email sign-in, create a JWT template named `convex` as Clerk's Convex guide describes, and copy the publishable key and secret key into `.env.local`. Put the template's issuer domain in `CLERK_JWT_ISSUER_DOMAIN` in the Convex deployment (step 4); only the Convex deployment reads it (`convex/auth.config.ts`). A copy in `.env.local` is optional. Without Clerk keys the app still runs, but every protected route sends the visitor to a sign-in page that says sign-in is not available.
+6. **Local n8n.** Start n8n with the settings in [n8n/README.md](n8n/README.md#required-n8n-settings) in its environment (at least `LENDLOOP_WEBHOOK_SECRET` with the same value as Convex, `LENDLOOP_CONVEX_SITE_URL`, `N8N_ENCRYPTION_KEY` (a random value you keep; n8n uses it to encrypt what it stores), `N8N_LISTEN_ADDRESS=127.0.0.1`, `N8N_HOST=127.0.0.1`, `N8N_BLOCK_ENV_ACCESS_IN_NODE=false`, `NODE_FUNCTION_ALLOW_BUILTIN=crypto`, `N8N_RUNNERS_TASK_TIMEOUT=300`, `GENERIC_TIMEZONE=UTC`, `TZ=UTC`), for example `npx n8n@2.50.20`. Listening on loopback only matters: otherwise the editor and its first-run setup page are reachable from the local network, and anyone who reaches them can create the owner account and add Code nodes, which can read the whole environment (including the signing secret). **Create the n8n owner account right after the first start.** Import the three workflows, the error handler first:
    ```bash
    npx n8n@2.50.20 import:workflow --input=n8n/workflows/error-handler.json
    npx n8n@2.50.20 import:workflow --input=n8n/workflows/request-notification.json
@@ -59,8 +60,11 @@ The containers use `network_mode: host` (Linux hosts). That is on purpose: n8n o
 npx convex dev
 
 # 2. Names only in this file. Put the values in your shell or an untracked .env file
-#    next to docker-compose.yml: LENDLOOP_WEBHOOK_SECRET, LENDLOOP_CONVEX_SITE_URL.
-docker compose config          # shows the resolved file; it fails if a required name is unset
+#    next to docker-compose.yml: LENDLOOP_WEBHOOK_SECRET, LENDLOOP_CONVEX_SITE_URL,
+#    N8N_ENCRYPTION_KEY.
+docker compose config --quiet  # checks the file; it fails if a required name is unset
+# Do not run plain `docker compose config`: it prints the resolved values,
+# including the signing secret and the encryption key.
 
 # 3. n8n
 docker compose up -d n8n
@@ -84,7 +88,7 @@ Names only. [.env.example](.env.example) is the list to copy; set values locally
 | --- | --- | --- |
 | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | web app | Clerk browser key |
 | `CLERK_SECRET_KEY` | web app | Clerk server key (private) |
-| `CLERK_JWT_ISSUER_DOMAIN` | web app and Convex deployment | Issuer Convex trusts |
+| `CLERK_JWT_ISSUER_DOMAIN` | Convex deployment (a copy in `.env.local` is optional) | Issuer Convex trusts; read only by `convex/auth.config.ts` |
 | `NEXT_PUBLIC_CLERK_SIGN_IN_URL` | web app | Sign-in path (only `/sign-in` and below are accepted) |
 | `NEXT_PUBLIC_CONVEX_URL` | web app | Convex deployment URL |
 | `LENDLOOP_CONVEX_SITE_URL` | n8n environment (and the live check command) | Convex HTTP actions address n8n calls; `https`, or `http` for a loopback host only |
@@ -94,7 +98,17 @@ Names only. [.env.example](.env.example) is the list to copy; set values locally
 | `LENDLOOP_E2E_USER_EMAIL`, `LENDLOOP_E2E_USER_PASSWORD`, `LENDLOOP_E2E_ADMIN_EMAIL`, `LENDLOOP_E2E_ADMIN_PASSWORD` | the environment of `test:e2e:clerk` only | Clerk development test users |
 | `LENDLOOP_LIVE_N8N_URL` | the environment of `test:integration:live` | n8n address for the live check; default `http://127.0.0.1:5678`, loopback only |
 
-The n8n process settings (`N8N_BLOCK_ENV_ACCESS_IN_NODE`, `NODE_FUNCTION_ALLOW_BUILTIN`, `N8N_RUNNERS_TASK_TIMEOUT`, `GENERIC_TIMEZONE`, `TZ`, `WEBHOOK_URL`) are listed in [n8n/README.md](n8n/README.md#required-n8n-settings).
+The n8n process settings are set in the environment of the n8n process and are listed, with their purpose, in [n8n/README.md](n8n/README.md#required-n8n-settings) and in `.env.example`:
+
+| Name | Purpose |
+| --- | --- |
+| `N8N_ENCRYPTION_KEY` | Key n8n uses to encrypt what it stores. Required by the Docker Compose route. Private. |
+| `N8N_BLOCK_ENV_ACCESS_IN_NODE` | `false`, so Code nodes can read the signing secret |
+| `NODE_FUNCTION_ALLOW_BUILTIN` | `crypto` |
+| `N8N_RUNNERS_TASK_TIMEOUT` | at least `300` |
+| `GENERIC_TIMEZONE`, `TZ` | `UTC` |
+| `WEBHOOK_URL` | public base address of this n8n |
+| `N8N_LISTEN_ADDRESS`, `N8N_HOST` | `127.0.0.1`, so a local n8n listens on loopback only |
 
 ## Tests and checks
 
@@ -116,7 +130,7 @@ CI (`.github/workflows/ci.yml`) runs install, lint, typecheck, unit, Convex test
 
 ### Recorded results
 
-The last full results were reported on the TASK-QUALITY head `a973859`, not on the commit that adds these documents: unit 5698, Convex 3052, integration 2084, `test:e2e` 48, `test:a11y` 25 and the build passed (lint, typecheck and `validate:workflows` figures were not reported for that head); `test:e2e:clerk` exited 1 because its settings are missing. The documentation task changed no code; its own results are those of the verifier on its head. The live n8n checks ran against local n8n 2.50.20 and a local anonymous Convex, see [n8n/README.md](n8n/README.md).
+The last full results are those on commit `a973859`, not on the commit that adds these documents: unit 5698, Convex 3052, integration 2084, `test:e2e` 48, `test:a11y` 25 and the build passed (lint, typecheck and `validate:workflows` figures were not reported for that head); `test:e2e:clerk` exited 1 because its settings are missing. The documentation change touches no code; its own check results belong to its own commit. The live n8n checks ran against local n8n 2.50.20 and a local anonymous Convex, see [n8n/README.md](n8n/README.md).
 
 ### Not run
 
@@ -146,7 +160,7 @@ Pending requests are limited so one account cannot flood another's incoming list
 
 - [Architecture](docs/architecture.md)
 - [Security and data minimization](docs/security-and-data-minimization.md)
-- [Production note](docs/production.md)
+- [Production note](docs/production-note.md)
 - [Automation contract](docs/automation-contract.md)
 - [n8n workflows](n8n/README.md)
 - [Feature notes](docs/features/README.md)

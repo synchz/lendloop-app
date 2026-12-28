@@ -21,7 +21,7 @@ The first skeleton held only the web app, with Convex, Clerk and n8n added by la
 - `n8n/workflows/`: three exported workflows with no secrets. `n8n/README.md` documents them.
 - `scripts/`: `validate-workflows.mjs` (static check, and `--live` check) and `e2e-clerk.mjs`.
 - `tests/`: unit, Convex, integration, browser (`e2e`, `accessibility`) tests and fixtures.
-- `docs/`: this file, [security and data minimization](security-and-data-minimization.md), the [automation contract](automation-contract.md), the [production note](production.md) and the [feature notes](features/README.md).
+- `docs/`: this file, [security and data minimization](security-and-data-minimization.md), the [automation contract](automation-contract.md), the [production note](production-note.md) and the [feature notes](features/README.md).
 
 ## Dependency direction
 
@@ -52,8 +52,8 @@ n8n talks to Convex only through signed HTTP endpoints. A Convex mutation never 
 
 - **Local, no Docker:** `npm run dev`, `npx convex dev` (local deployment), local n8n, optional Clerk development instance. This is the route that has been run.
 - **Docker Compose:** n8n (and optionally the web app) in containers on a Linux host, Convex on the host. Written and **not run**. See the [README](../README.md#route-b-docker-compose-for-reviewers-written-not-run).
-- **Production:** not built. See the [production note](production.md).
+- **Production:** not built. See the [production note](production-note.md).
 
 ## Verification
 
-CI runs install, lint, typecheck, unit, Convex tests and build. The integration, workflow validator, browser, accessibility, live and Clerk checks are run by hand or by the verifier; see the [README](../README.md#tests-and-checks).
+CI runs install, lint, typecheck, unit, Convex tests and build. The integration, workflow validator, browser, accessibility, live and Clerk checks are run by hand; see the [README](../README.md#tests-and-checks).

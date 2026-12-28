@@ -23,8 +23,10 @@ This note separates what the take-home delivers today from what would be needed 
 
 ### Secrets and rotation
 
-- Keep secrets in the platform's secret store, never in the repository or exports. Generate `LENDLOOP_WEBHOOK_SECRET` as at least 32 random bytes.
+- Keep secrets in the platform's secret store, never in the repository or exports. Generate `LENDLOOP_WEBHOOK_SECRET` as at least 32 random bytes, and set `N8N_ENCRYPTION_KEY` once and back it up with the n8n data.
 - Rotation today is a hard cut: change it in the Convex deployment and in the n8n environment together; requests signed with the old value are refused until both match. There is no second accepted secret. Add one (a current and a previous value accepted for a window) before rotating on a live system.
+- **Replay window and key versioning.** The signature carries a version (`v1`) and requests are accepted within plus or minus 300 seconds, but nothing stores seen signatures, so a captured request can be replayed inside the window (idempotency keys make the effect repeat-safe, not impossible). Add a key identifier to the signed headers so two secrets can be live during rotation, and decide whether the window should be shorter or backed by a seen-request check.
+- **Separate secrets per direction.** One secret signs both Convex to n8n and n8n to Convex. Use a different secret for each direction so that a leak from one side cannot sign requests for the other, and so each can be rotated alone.
 - Rotate Clerk keys per Clerk's guidance; keep `CLERK_SECRET_KEY` out of the browser bundle.
 
 ### Observability
@@ -38,6 +40,7 @@ This note separates what the take-home delivers today from what would be needed 
 - n8n answers `200` before the delivery. For a real channel, answer after delivery or bind the write-back to a delivery attempt (an open decision).
 - Add a catch-up for a missed 09:00 UTC run (a second trigger or a check on start); today a down day is skipped.
 - Decide how an exhausted event is replayed; there is no replay today.
+- **Email bounce handling and provider rate limits.** If the channel is email, handle bounces and complaints (stop sending to an address that bounces, and record it), and respect the provider's sending limits with a queue and backoff, so a burst of reminders does not get the account throttled or blocked.
 
 ### Retention and backups
 
@@ -50,6 +53,17 @@ This note separates what the take-home delivers today from what would be needed 
 - Today's limits: 10 pending requests per borrower, no overlapping pending requests per tool, 16384 byte inbound bodies, 200 row lists. There is no rate limit on sign-in, listing creation or request creation.
 - Add per-user rate limits on mutations, a cap on listings per user, rate limiting and an allowlist at the proxy in front of the signed endpoints, and automated sign-up protection (Clerk).
 - Add paging to the 200 row lists, and a way to reach a lender beyond the newest 200 in the admin page.
+
+### Audit trail and admin recovery
+
+- **Audit trail.** Admin actions (removing a listing, marking a lender trusted) are not recorded as an audit log with who, what and when. Add an append-only record of admin actions and of changes to the admin allowlist, and decide how long to keep it.
+- **Admin recovery.** There is no replay of exhausted events and no undo for an admin removal. Add an admin-visible, authorized way to replay an exhausted event under its original id and key, and to restore a removed listing, each with an audit entry. Also decide how to regain admin access if the allowlist is lost or wrong (it is a Convex deployment setting).
+
+### Dependency updates and vulnerability response
+
+- Dependencies and the pinned images (n8n, Node) are fixed versions today. Turn on automated dependency update proposals and a vulnerability alert feed for the repository, run `npm audit` in CI, and review and apply security updates on a stated schedule (for example critical ones within days).
+- Keep n8n current on supported releases, and re-run the live check and the manual checks in [n8n/README.md](../n8n/README.md) after each n8n upgrade, because the Code node runner behaviour the workflows depend on is version specific.
+- Name who triages an advisory, how a fix is shipped and how a leaked or affected secret is rotated.
 
 ### Operational ownership and incident handling
 

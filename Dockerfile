@@ -1,7 +1,7 @@
 # LendLoop web app, local reviewer route only. NOT RUN: Docker is not installed on
 # the host where this was written, and the base image tag has not been pulled.
 # No secret is baked in: only the public NEXT_PUBLIC_* names are build arguments.
-FROM node:24.11.1-bookworm-slim
+FROM node:24.24.0-bookworm-slim
 
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1

@@ -24,6 +24,8 @@ services:
       LENDLOOP_WEBHOOK_SECRET: ${LENDLOOP_WEBHOOK_SECRET:?set LENDLOOP_WEBHOOK_SECRET}
       # Convex HTTP actions address printed by `npx convex dev`.
       LENDLOOP_CONVEX_SITE_URL: ${LENDLOOP_CONVEX_SITE_URL:?set LENDLOOP_CONVEX_SITE_URL}
+      # Encrypts what n8n stores in its database. Keep it with the n8n_data volume.
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?set N8N_ENCRYPTION_KEY}
       # Needed by the Code nodes (see n8n/README.md). This lets every Code node read
       # the environment: use this n8n for LendLoop only.
       N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
