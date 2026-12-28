@@ -1,0 +1,72 @@
+{
+  "id": "LendLoopErrors01",
+  "name": "LendLoop error handler",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "8b3e2c74-0003-4c30-8e03-000000000001",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Keeps only: workflow id, execution id, the event id when the message names one, a failure class, a stable code and a correlation id.\n// Headers, signatures, payloads, messages, stack traces, urls and addresses are never copied. A message is read only if it is exactly a known code, optionally followed by one id.\nconst CLASSES = { WRITEBACK_RETRIES_EXHAUSTED: 'transient', OVERDUE_QUERY_RETRIES_EXHAUSTED: 'transient', WRITEBACK_REJECTED: 'permanent', WRITEBACK_CONFLICT: 'permanent', MOCK_DELIVERY_FAILED: 'permanent', OVERDUE_QUERY_REJECTED: 'permanent', OVERDUE_RESPONSE_INVALID: 'permanent', OVERDUE_CURSOR_REPEATED: 'permanent', OVERDUE_PAGE_LIMIT: 'permanent', OVERDUE_STATE_INVALID: 'permanent', AUTOMATION_NOT_CONFIGURED: 'permanent', REMINDER_RUN_INCOMPLETE: 'unknown', WORKFLOW_ERROR: 'unknown' };\nconst first = $input.first();\nconst input = first && first.json && typeof first.json === 'object' ? first.json : {};\nconst wf = input.workflow && typeof input.workflow === 'object' ? input.workflow : {};\nconst ex = input.execution && typeof input.execution === 'object' ? input.execution : {};\nfunction token(v) {\n  const s = typeof v === 'string' || typeof v === 'number' ? String(v) : '';\n  return /^[A-Za-z0-9_-]{1,128}$/.test(s) ? s : null;\n}\nconst message = ex.error && typeof ex.error.message === 'string' ? ex.error.message.trim() : '';\nconst m = /^([A-Z][A-Z0-9_]{0,63})(?: ([A-Za-z0-9_-]{1,120}))?$/.exec(message);\nconst known = m !== null && Object.prototype.hasOwnProperty.call(CLASSES, m[1]);\nconst errorCode = known ? m[1] : 'WORKFLOW_ERROR';\nconst executionId = token(ex.id);\nconst workflowId = token(wf.id);\nconst out = {\n  eventId: known && m[2] ? m[2] : 'fail_' + (executionId || 'unknown').slice(0, 100),\n  idempotencyKey: 'fail:' + (executionId || 'unknown').slice(0, 80) + ':' + (workflowId || 'unknown').slice(0, 80),\n  failureClass: CLASSES[errorCode],\n  errorCode,\n};\nif (workflowId) out.workflowId = workflowId;\nif (executionId) out.executionId = executionId;\nout.correlationId = ('wf-' + (workflowId || 'unknown') + '-ex-' + (executionId || 'unknown')).slice(0, 128);\nreturn [{ json: out }];\n"
+      },
+      "id": "8b3e2c74-0003-4c30-8e03-000000000002",
+      "name": "Sanitize failure",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [240, 0]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// LENDLOOP-SHARED v1 begin\nconst LF = String.fromCharCode(10);\nfunction isSafeId(v) { return typeof v === 'string' && /^[!-~]{1,128}$/.test(v) && v.indexOf(':') < 0 && v.indexOf('.') < 0; }\nfunction isPlain(v) { return typeof v === 'object' && v !== null && !Array.isArray(v); }\nfunction wellFormed(s) {\n  for (let i = 0; i < s.length; i += 1) {\n    const u = s.charCodeAt(i);\n    if (u >= 0xd800 && u <= 0xdbff) {\n      const n = s.charCodeAt(i + 1);\n      if (!(n >= 0xdc00 && n <= 0xdfff)) return false;\n      i += 1;\n    } else if (u >= 0xdc00 && u <= 0xdfff) {\n      return false;\n    }\n  }\n  return true;\n}\nfunction cmp(a, b) {\n  let i = 0;\n  let j = 0;\n  while (i < a.length && j < b.length) {\n    const l = a.codePointAt(i);\n    const r = b.codePointAt(j);\n    if (l !== r) return l < r ? -1 : 1;\n    i += l > 0xffff ? 2 : 1;\n    j += r > 0xffff ? 2 : 1;\n  }\n  if (i >= a.length && j >= b.length) return 0;\n  return i >= a.length ? -1 : 1;\n}\nfunction canonArray(v, d) {\n  const parts = [];\n  for (let i = 0; i < v.length; i += 1) {\n    if (!(i in v)) return null;\n    const p = canon(v[i], d + 1);\n    if (p === null) return null;\n    parts.push(p);\n  }\n  return '[' + parts.join(',') + ']';\n}\nfunction canonObject(v, d) {\n  const proto = Object.getPrototypeOf(v);\n  if (proto !== Object.prototype && proto !== null) return null;\n  const entries = [];\n  const seen = new Set();\n  for (const raw of Reflect.ownKeys(v)) {\n    if (typeof raw !== 'string') return null;\n    const desc = Object.getOwnPropertyDescriptor(v, raw);\n    if (desc === undefined || !('value' in desc) || desc.enumerable !== true) return null;\n    if (!wellFormed(raw)) return null;\n    const key = raw.normalize('NFC');\n    if (seen.has(key)) return null;\n    seen.add(key);\n    const text = canon(desc.value, d + 1);\n    if (text === null) return null;\n    entries.push({ key, text });\n  }\n  entries.sort((a, b) => cmp(a.key, b.key));\n  return '{' + entries.map((e) => JSON.stringify(e.key) + ':' + e.text).join(',') + '}';\n}\nfunction canon(v, d) {\n  if (d > 32) return null;\n  if (v === null) return 'null';\n  switch (typeof v) {\n    case 'boolean': return v ? 'true' : 'false';\n    case 'number': return Number.isSafeInteger(v) && !Object.is(v, -0) ? String(v) : null;\n    case 'string': return wellFormed(v) ? JSON.stringify(v.normalize('NFC')) : null;\n    case 'object': return Array.isArray(v) ? canonArray(v, d) : canonObject(v, d);\n    default: return null;\n  }\n}\nfunction canonical(v) { return canon(v, 0); }\nfunction parseCanonical(text) {\n  let parsed;\n  try { parsed = JSON.parse(text); } catch (e) { return { ok: false }; }\n  const c = canonical(parsed);\n  if (c === null || c !== text) return { ok: false };\n  return { ok: true, value: parsed };\n}\nfunction readEnv(name) {\n  try {\n    if (typeof $env !== 'undefined' && $env && typeof $env[name] === 'string') return $env[name];\n  } catch (e) {\n    return null;\n  }\n  return null;\n}\nfunction readSecret() {\n  const s = readEnv('LENDLOOP_WEBHOOK_SECRET');\n  return typeof s === 'string' && s.trim() !== '' && Buffer.byteLength(s, 'utf8') >= 32 ? s : null;\n}\nfunction baseUrl() {\n  const raw = readEnv('LENDLOOP_CONVEX_SITE_URL');\n  if (typeof raw !== 'string') return null;\n  const m = /^(https?):[/][/]([^/?#@ ]+)[/]?$/i.exec(raw.trim());\n  if (m === null) return null;\n  const scheme = m[1].toLowerCase();\n  const host = m[2].toLowerCase().replace(/:[0-9]{1,5}$/, '');\n  const loopback = host === 'localhost' || host === '[::1]' || /^127([.][0-9]{1,3}){3}$/.test(host);\n  if (scheme === 'http' && !loopback) return null;\n  return scheme + '://' + m[2];\n}\nfunction hasCrypto() {\n  try { return typeof require('crypto').createHmac === 'function'; } catch (e) { return false; }\n}\nfunction hmacRaw(secret, message) { return require('crypto').createHmac('sha256', secret).update(message, 'utf8').digest('hex'); }\nfunction hmacHex(secret, ts, eventId, method, path, text) { return hmacRaw(secret, ['v1', ts, eventId, method, path, text].join(LF)); }\nfunction safeEqual(a, b) {\n  const x = Buffer.from(a, 'utf8');\n  const y = Buffer.from(b, 'utf8');\n  return x.length === y.length && require('crypto').timingSafeEqual(x, y);\n}\nfunction classify(status) {\n  if (status >= 200 && status < 300) return 'ok';\n  if (status === 0 || status === 429 || status === 500 || status === 502 || status === 503 || status === 504) return 'retry';\n  return 'final';\n}\nfunction parseBody(b) {\n  if (typeof b === 'string') {\n    try { return JSON.parse(b); } catch (e) { return null; }\n  }\n  return typeof b === 'object' && b !== null ? b : null;\n}\nasync function postSigned(helpers, secret, base, path, body, opts) {\n  const text = canonical(body);\n  if (text === null || !isSafeId(body.eventId)) return { kind: 'final', attempts: 0, status: 0, code: 'SIGNING_FAILED', body: null };\n  let attempts = 0;\n  let status = 0;\n  let code = null;\n  let data = null;\n  while (attempts < opts.maxTries) {\n    attempts += 1;\n    const ts = String(Math.floor(Date.now() / 1000));\n    const headers = {\n      'Content-Type': 'application/json',\n      'X-LendLoop-Timestamp': ts,\n      'X-LendLoop-Event-Id': body.eventId,\n      'X-LendLoop-Signature': 'v1=' + hmacHex(secret, ts, body.eventId, 'POST', path, text),\n    };\n    status = 0;\n    code = null;\n    data = null;\n    try {\n      const res = await helpers.httpRequest({ method: 'POST', url: base + path, headers, body: text, json: false, returnFullResponse: true, ignoreHttpStatusErrors: true, disableFollowRedirect: true, timeout: 10000 });\n      status = Number(res && res.statusCode) || 0;\n      data = parseBody(res && res.body);\n      code = isPlain(data) && typeof data.code === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(data.code) ? data.code : null;\n    } catch (e) {\n      status = 0;\n    }\n    const kind = classify(status);\n    if (kind === 'ok') return { kind: 'ok', attempts, status, code: null, body: data };\n    if (kind === 'final') return { kind: 'final', attempts, status, code, body: null };\n    const wait = opts.waits[attempts - 1];\n    if (wait === undefined || attempts >= opts.maxTries || Date.now() + wait > opts.deadline) break;\n    await new Promise((resolve) => setTimeout(resolve, wait));\n  }\n  return { kind: 'exhausted', attempts, status, code, body: null };\n}\nfunction prune(map, max, maxAgeMs) {\n  const now = Date.now();\n  for (const k of Object.keys(map)) {\n    const e = map[k];\n    if (!e || typeof e.at !== 'number' || now - e.at > maxAgeMs) delete map[k];\n  }\n  const rest = Object.keys(map);\n  if (rest.length > max) {\n    rest.sort((a, b) => map[a].at - map[b].at);\n    for (const k of rest.slice(0, rest.length - max)) delete map[k];\n  }\n}\n// LENDLOOP-SHARED v1 end\n\n// Reports the sanitized failure once, signed, to Convex. Whatever happens it returns a result and never throws, so reporting cannot start another error run.\nconst helpers = this.helpers;\nconst first = $input.first();\nconst rep = first && isPlain(first.json) ? first.json : {};\nconst body = { schemaVersion: 1, eventId: rep.eventId, idempotencyKey: rep.idempotencyKey, failureClass: rep.failureClass, errorCode: rep.errorCode };\nfor (const k of ['workflowId', 'executionId', 'correlationId']) {\n  if (typeof rep[k] === 'string') body[k] = rep[k];\n}\ntry {\n  const secret = readSecret();\n  const base = baseUrl();\n  if (secret === null || base === null || !hasCrypto()) return [{ json: { reported: false, code: 'AUTOMATION_NOT_CONFIGURED' } }];\n  const r = await postSigned(helpers, secret, base, '/api/automation/v1/failures', body, { maxTries: 1, waits: [], deadline: Date.now() + 15000 });\n  return [{ json: { reported: r.kind === 'ok', status: r.status, code: r.code } }];\n} catch (e) {\n  return [{ json: { reported: false, code: 'REPORT_FAILED' } }];\n}\n"
+      },
+      "id": "8b3e2c74-0003-4c30-8e03-000000000003",
+      "name": "Report failure",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 0]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Last step. A reported failure ends quietly. If the report did not get through, this run ends as failed so it stays visible in n8n.\n// This workflow has no error workflow of its own, so a failure here starts nothing else.\nconst first = $input.first();\nconst r = first && first.json && typeof first.json === 'object' ? first.json : {};\nif (r.reported !== true) throw new Error('REPORT_FAILED');\nreturn [{ json: { reported: true } }];\n"
+      },
+      "id": "8b3e2c74-0003-4c30-8e03-000000000004",
+      "name": "Stop if not reported",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [720, 0]
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [[{ "node": "Sanitize failure", "type": "main", "index": 0 }]]
+    },
+    "Sanitize failure": {
+      "main": [[{ "node": "Report failure", "type": "main", "index": 0 }]]
+    },
+    "Report failure": {
+      "main": [[{ "node": "Stop if not reported", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "UTC",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false,
+    "executionTimeout": 120
+  },
+  "pinData": {}
+}

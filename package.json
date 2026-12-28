@@ -13,6 +13,8 @@
     "test:unit": "vitest run",
     "test:convex": "vitest run tests/identity tests/domain tests/public tests/tools tests/outbox tests/requests tests/loans tests/admin tests/automation tests/dispatch tests/overdue",
     "test:integration": "vitest run tests/integration",
+    "test:integration:live": "node scripts/validate-workflows.mjs --live",
+    "validate:workflows": "node scripts/validate-workflows.mjs",
     "build": "next build"
   },
   "dependencies": {

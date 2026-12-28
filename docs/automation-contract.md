@@ -5,7 +5,7 @@ This document defines two things that belong to one contract:
 1. The **events** LendLoop records when a borrow request changes state, who each event is for, and the keys that keep each event unique (sections up to [Callers](#callers)).
 2. The **signed HTTP transport** between Convex and the automation service (n8n): headers, canonical JSON, signing, the four inbound endpoints, and the receipt and conflict rules that make retries safe (sections from [Signed transport](#signed-transport-version-1)).
 
-The event code lives in `convex/domain/events.ts` (pure rules), `convex/lib/outbox.ts` (insertion) and `convex/lib/validators.ts` (stored shape). The table is `notificationOutbox` in `convex/schema.ts`. The transport code lives in `convex/domain/canonicalJson.ts`, `convex/domain/automationContract.ts`, `convex/lib/signatures.ts`, `convex/http.ts` and `convex/automation.ts`. The delivery side (the dispatcher that claims outbox rows and posts them to n8n, the retry policy and the effect of the signed callback) is described in [Delivery](#delivery); its rules are in `convex/domain/dispatch.ts`, its functions in `convex/automation.ts` and its schedule in `convex/crons.ts`. The n8n workflows themselves are defined by later tasks; see [What each task adds](#what-each-task-adds).
+The event code lives in `convex/domain/events.ts` (pure rules), `convex/lib/outbox.ts` (insertion) and `convex/lib/validators.ts` (stored shape). The table is `notificationOutbox` in `convex/schema.ts`. The transport code lives in `convex/domain/canonicalJson.ts`, `convex/domain/automationContract.ts`, `convex/lib/signatures.ts`, `convex/http.ts` and `convex/automation.ts`. The delivery side (the dispatcher that claims outbox rows and posts them to n8n, the retry policy and the effect of the signed callback) is described in [Delivery](#delivery); its rules are in `convex/domain/dispatch.ts`, its functions in `convex/automation.ts` and its schedule in `convex/crons.ts`. The n8n workflows are exported in `n8n/workflows/` and described in [n8n/README.md](../n8n/README.md); see [What each task adds](#what-each-task-adds) and [What n8n answers](#what-n8n-answers).
 
 ## Principles
 
@@ -127,7 +127,7 @@ The helper is called by `requests:create` (`borrow_request.created`), `requests:
 
 Every request between Convex and the automation service, in either direction, is signed with one shared secret and checked before anything else happens. The secret is the environment variable `LENDLOOP_WEBHOOK_SECRET` (name only in `.env.example`): in the Convex deployment environment on this side and in the n8n credential store on the other. It is never in code, fixtures, logs or workflow JSON. With it unset or blank, every inbound request is refused with `AUTOMATION_NOT_CONFIGURED` (503) and no signature is ever accepted.
 
-Only the Web Crypto API (`crypto.subtle`) is used, so the same code runs in the Convex runtime and in Node 24. n8n must be checked in its own runtime before the workflows are built (see [What each task adds](#what-each-task-adds)).
+Only the Web Crypto API (`crypto.subtle`) is used, so the same code runs in the Convex runtime and in Node 24. The n8n workflows run the same canonical JSON and HMAC in a Code node. Their tests pass the same golden vectors in Node (see [What each task adds](#what-each-task-adds)); that the n8n runtime itself produces the same bytes is a manual check recorded with the n8n version.
 
 ### Headers
 
@@ -242,7 +242,7 @@ This version (TASK-CONTRACT) is the foundation: transport, signing, canonical JS
 
 - **TASK-DISPATCH** (done, see [Delivery](#delivery)): the dispatcher that posts outbox events to n8n with `signAutomationRequest`, leases, attempts and retry timing, and the real `events/writeback` effect (moving the outbox row to `sent`, `exhausted` or back to a retry), with an admin view of what was given up on. Not done there: the n8n workflows, a manual replay of an exhausted event, and any live run against n8n (a live run against a local stand-in receiver was done, see [Not in this version](#not-in-this-version)).
 - **TASK-OVERDUE** (done, see [Overdue query](#overdue-query)): the overdue selection behind `overdue/query`, the UTC day key and the reminder key, and the decision that a failed reminder is not retried within its UTC day. Not done there: the 09:00 UTC schedule and the n8n reminder workflow (workflow tasks), and any live run.
-- **n8n workflow tasks**: the exported workflows. Before they are built, the n8n Code node must be shown to run the same canonical JSON, SHA-256 and HMAC against `golden-vectors.json`. That check, and the check that exports hold credential references only, are not done here.
+- **TASK-WORKFLOWS** (see [TASK-WORKFLOWS](features/TASK-WORKFLOWS.md) and [n8n/README.md](../n8n/README.md)): the three exports (request notification, daily overdue, error handler), the static check `npm run validate:workflows`, and tests that run the Code nodes in Node against `golden-vectors.json` (canonical JSON and HMAC), against Convex's own verifier, and with a mock Convex. Not done there, and manual with the pinned n8n: the real import, export and execution, the 09:00 UTC firing, the rebinding of the error workflow link, and the run of the golden vectors in n8n's own Code node.
 
 ## Overdue query
 
@@ -368,6 +368,12 @@ A row stores a **safe failure code** only: upper case ASCII, at most 64 characte
 
 A timeout does not mean the event was not delivered: n8n may have processed it. The retry is the same event: same row, same `eventId`, same `idempotencyKey` in the body, same body. No new row is created. n8n must de-duplicate on the `idempotencyKey` (or `eventId`), so one delivery record results however many requests were sent. The same holds when a worker dies after sending and its lease is reclaimed.
 
+### What n8n answers
+
+The receiver of `POST /webhook/lendloop/v1/events` is the notification workflow. It runs the checks of [Checks, in order](#checks-in-order) that apply to it, with the same codes and statuses, before any side effect: `AUTOMATION_NOT_CONFIGURED` (503), `UNSUPPORTED_MEDIA_TYPE` (415), `PAYLOAD_TOO_LARGE` (413), `INVALID_HEADERS` and `UNSUPPORTED_VERSION` (400), `INVALID_PAYLOAD` (400), `STALE_TIMESTAMP` (401), `INVALID_SIGNATURE` (401), `EVENT_ID_MISMATCH` (400), then the event schema (`INVALID_PAYLOAD`, or `UNSUPPORTED_VERSION` for another `schemaVersion`). An unexpected failure is `INTERNAL_ERROR` (500), which the dispatcher retries. A refusal is `{ "ok": false, "code": "<CODE>" }` and causes no delivery and no stored state.
+
+An accepted event is answered `200 { "ok": true, "outcome": "accepted" }`, or `"duplicate"` when the idempotency key was already handled. Every 2xx counts as delivered for the dispatcher, so the answer is sent before the mock delivery and the write-back. The workflow then reports the outcome with `events/writeback` under the command key `wb:<event id>:<outcome>`. Its retry rule is the one in [Responses](#responses): network errors, timeouts, 429 and 500, 502, 503, 504, three tries at most, never another 4xx, and a 409 is final. De-duplication in n8n is by the event's idempotency key in workflow static data, which is n8n's limit (saved when an execution ends, not safe for concurrent executions); Convex's receipts and the outbox stay the authority.
+
 ### The signed callback
 
 `POST /api/automation/v1/events/writeback` now applies the outcome to the outbox row. The body has no lease token (n8n never holds one), so the rule is:
@@ -394,9 +400,9 @@ Every successful callback answers `{ "ok": true, "outcome": "accepted" }`. Since
 
 ## Not in this version
 
-- The n8n workflows, and any live delivery to n8n. The dispatcher was checked by automated tests against a mocked `fetch` and in a live local Convex run against a local stand-in receiver (not n8n) that verified the signature independently: a delivery, a 503 retry that then succeeded, a permanent 400 exhausted at attempt 1, and the admin failure list. Lease recovery, exhaustion after five attempts and the signed callback are covered by automated tests only; they have not been run live.
+- A live delivery to n8n. (The workflows are built, see [What n8n answers](#what-n8n-answers); a live run of them is manual.) The dispatcher was checked by automated tests against a mocked `fetch` and in a live local Convex run against a local stand-in receiver (not n8n) that verified the signature independently: a delivery, a 503 retry that then succeeded, a permanent 400 exhausted at attempt 1, and the admin failure list. Lease recovery, exhaustion after five attempts and the signed callback are covered by automated tests only; they have not been run live.
 - A manual replay of an exhausted event.
-- The 09:00 UTC schedule, the n8n reminder workflow and any live run of the overdue query or the reminder write-back. (The overdue selection is built, see [Overdue query](#overdue-query).)
+- A live run of the overdue query and the reminder write-back with n8n, and of the 09:00 UTC schedule. (The overdue selection is built, see [Overdue query](#overdue-query), and so is the reminder workflow, see [n8n/README.md](../n8n/README.md).)
 - A same-day retry of a failed reminder.
 - Any user-facing notification text.
 

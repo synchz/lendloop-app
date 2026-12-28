@@ -27,6 +27,8 @@ npm ci
 | `npm run test:unit` | Run every Vitest suite (identity, domain, Convex functions, automation contract and integration tests) |
 | `npm run test:convex` | Run the Convex function and domain suites, including the automation endpoints (`tests/automation`) |
 | `npm run test:integration` | Run the Node-runtime contract tests: canonical JSON and signing against the shared golden vectors |
+| `npm run validate:workflows` | Validate the exported n8n workflow JSON |
+| `npm run test:integration:live` | Run the live integration tests |
 | `npm run build` | Production build |
 
 Environment variable names are listed in `.env.example`. Local Convex and n8n setup is documented as those pieces are added. `LENDLOOP_WEBHOOK_SECRET` is the shared signing secret: set it in the Convex deployment environment and in the automation service's credential store, never in code or in the web app's local env file. With it unset, the signed endpoints refuse every request.
