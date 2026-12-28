@@ -8,15 +8,19 @@ import { expect, type Browser, type BrowserContext, type Locator, type Page } fr
  * typed into the sign-in form: no helper prints, logs or returns a value.
  */
 
-/** The three synthetic test users of the Clerk development instance. */
+/**
+ * The three synthetic test users of the Clerk development instance. Each entry is a
+ * tuple of setting names, `[emailVar, passwordVar]`; the values are read from the
+ * environment by `setting`.
+ */
 export const USERS = {
   /** An ordinary user. In the two-user journeys, the borrower. */
-  user: { email: "LENDLOOP_E2E_USER_EMAIL", password: "LENDLOOP_E2E_USER_PASSWORD" },
+  user: ["LENDLOOP_E2E_USER_EMAIL", "LENDLOOP_E2E_USER_PASSWORD"],
   /** A second ordinary user, who owns the listings in the two-user journeys. */
-  owner: { email: "LENDLOOP_E2E_OWNER_EMAIL", password: "LENDLOOP_E2E_OWNER_PASSWORD" },
+  owner: ["LENDLOOP_E2E_OWNER_EMAIL", "LENDLOOP_E2E_OWNER_PASSWORD"],
   /** A user whose Clerk user ID is in LENDLOOP_ADMIN_CLERK_IDS of the Convex deployment. */
-  admin: { email: "LENDLOOP_E2E_ADMIN_EMAIL", password: "LENDLOOP_E2E_ADMIN_PASSWORD" },
-} as const;
+  admin: ["LENDLOOP_E2E_ADMIN_EMAIL", "LENDLOOP_E2E_ADMIN_PASSWORD"],
+} as const satisfies Record<string, readonly [emailVar: string, passwordVar: string]>;
 
 export type TestUser = keyof typeof USERS;
 
@@ -35,8 +39,9 @@ export function setting(name: string): string {
 /** Fails with the name of the first missing setting of these users, before any page is opened. */
 export function requireUsers(...users: TestUser[]): void {
   for (const user of users) {
-    setting(USERS[user].email);
-    setting(USERS[user].password);
+    const [emailVar, passwordVar] = USERS[user];
+    setting(emailVar);
+    setting(passwordVar);
   }
 }
 
@@ -54,12 +59,12 @@ const CLERK_TEST_VERIFICATION_CODE = "424242";
  * Ends on /dashboard.
  */
 export async function signInAs(page: Page, user: TestUser): Promise<void> {
-  const { email, password } = USERS[user];
+  const [emailVar, passwordVar] = USERS[user];
   await page.goto("/sign-in");
   await expect(page.getByRole("heading", { level: 1, name: "Sign in" })).toBeVisible();
-  await page.getByLabel(/email address|username/i).first().fill(setting(email));
+  await page.getByLabel(/email address|username/i).first().fill(setting(emailVar));
   await page.getByRole("button", { name: "Continue", exact: true }).click();
-  await page.getByLabel("Password", { exact: true }).fill(setting(password));
+  await page.getByLabel("Password", { exact: true }).fill(setting(passwordVar));
   await page.getByRole("button", { name: "Continue", exact: true }).click();
 
   const dashboard = page.getByRole("heading", { level: 1, name: "Dashboard" });

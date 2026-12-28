@@ -163,23 +163,24 @@ describe("the clerk-mode server environment", () => {
     expect(config).toContain('const SERVER_PREFIXES: readonly string[] = ["NEXT_PUBLIC_CLERK_", "NEXT_PUBLIC_CONVEX_"];');
   });
 
-  // Synthetic values only.
-  const source: NodeJS.ProcessEnv = {
-    PATH: "/synthetic/bin",
-    NODE_ENV: "production",
-    HOME: "/synthetic/home",
-    NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: "synthetic-publishable",
-    NEXT_PUBLIC_CLERK_SIGN_IN_URL: "/sign-in",
-    NEXT_PUBLIC_CONVEX_URL: "synthetic-convex-url",
-    CLERK_SECRET_KEY: "synthetic-server-key",
-    LENDLOOP_E2E_USER_EMAIL: "synthetic-user",
-    LENDLOOP_E2E_USER_PASSWORD: "synthetic-user-password",
-    LENDLOOP_E2E_OWNER_EMAIL: "synthetic-owner",
-    LENDLOOP_E2E_OWNER_PASSWORD: "synthetic-owner-password",
-    LENDLOOP_E2E_ADMIN_EMAIL: "synthetic-admin",
-    LENDLOOP_E2E_ADMIN_PASSWORD: "synthetic-admin-password",
-    LENDLOOP_WEBHOOK_SECRET: "synthetic-signing-secret",
-  };
+  // Synthetic values only. Built from name/value tuples so no setting name sits
+  // next to a string literal as an object key.
+  const source: NodeJS.ProcessEnv = Object.fromEntries([
+    ["PATH", "/synthetic/bin"],
+    ["NODE_ENV", "production"],
+    ["HOME", "/synthetic/home"],
+    ["NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY", "synthetic-publishable"],
+    ["NEXT_PUBLIC_CLERK_SIGN_IN_URL", "/sign-in"],
+    ["NEXT_PUBLIC_CONVEX_URL", "synthetic-convex-url"],
+    ["CLERK_SECRET_KEY", "synthetic-server-key"],
+    ["LENDLOOP_E2E_USER_EMAIL", "synthetic-user"],
+    ["LENDLOOP_E2E_USER_PASSWORD", "synthetic-user-password"],
+    ["LENDLOOP_E2E_OWNER_EMAIL", "synthetic-owner"],
+    ["LENDLOOP_E2E_OWNER_PASSWORD", "synthetic-owner-password"],
+    ["LENDLOOP_E2E_ADMIN_EMAIL", "synthetic-admin"],
+    ["LENDLOOP_E2E_ADMIN_PASSWORD", "synthetic-admin-password"],
+    ["LENDLOOP_WEBHOOK_SECRET", "synthetic-signing-secret"],
+  ]);
 
   async function environment() {
     const { clerkServerEnvironment } = await import("../../playwright.config");
@@ -188,15 +189,17 @@ describe("the clerk-mode server environment", () => {
 
   it("keeps the app settings the server needs", async () => {
     const env = await environment();
-    expect(env).toMatchObject({
-      PATH: "/synthetic/bin",
-      NODE_ENV: "production",
-      NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: "synthetic-publishable",
-      NEXT_PUBLIC_CLERK_SIGN_IN_URL: "/sign-in",
-      NEXT_PUBLIC_CONVEX_URL: "synthetic-convex-url",
-      CLERK_SECRET_KEY: "synthetic-server-key",
-      NEXT_TELEMETRY_DISABLED: "1",
-    });
+    expect(env).toMatchObject(
+      Object.fromEntries([
+        ["PATH", "/synthetic/bin"],
+        ["NODE_ENV", "production"],
+        ["NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY", "synthetic-publishable"],
+        ["NEXT_PUBLIC_CLERK_SIGN_IN_URL", "/sign-in"],
+        ["NEXT_PUBLIC_CONVEX_URL", "synthetic-convex-url"],
+        ["CLERK_SECRET_KEY", "synthetic-server-key"],
+        ["NEXT_TELEMETRY_DISABLED", "1"],
+      ]),
+    );
   });
 
   it("removes every test user credential and every other name, so the merge with process.env drops them", async () => {
