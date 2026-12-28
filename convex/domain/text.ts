@@ -15,13 +15,22 @@ import {
 } from "./catalog";
 import { fail, ok, type Result } from "./errors";
 
-// Control characters (C0, DEL, C1) and the Unicode line and paragraph separators.
+// Rejected code points: control characters (C0, DEL, C1), the Unicode line and
+// paragraph separators, unpaired surrogates and bidirectional controls
+// (U+061C, U+200E, U+200F, U+202A..U+202E, U+2066..U+2069). U+200D (zero-width
+// joiner) stays allowed for emoji sequences.
 function isControlCodePoint(codePoint: number): boolean {
   return (
     codePoint <= 0x1f ||
     (codePoint >= 0x7f && codePoint <= 0x9f) ||
     codePoint === 0x2028 ||
-    codePoint === 0x2029
+    codePoint === 0x2029 ||
+    (codePoint >= 0xd800 && codePoint <= 0xdfff) ||
+    codePoint === 0x061c ||
+    codePoint === 0x200e ||
+    codePoint === 0x200f ||
+    (codePoint >= 0x202a && codePoint <= 0x202e) ||
+    (codePoint >= 0x2066 && codePoint <= 0x2069)
   );
 }
 

@@ -62,13 +62,14 @@ export default defineSchema({
     .index("by_status_endDate", ["status", "endDate"]),
 
   // Durable outbox. An event is written in the same mutation as the state
-  // change that causes it; a signed endpoint delivers it later.
+  // change that causes it; a signed endpoint delivers it later. There is no
+  // payload field yet: the automation task defines the strict, allowlisted
+  // envelope, so no permissive shape is frozen here.
   notificationOutbox: defineTable({
     eventId: v.string(),
     eventType: v.string(),
     entityId: v.string(),
     dedupeKey: v.string(),
-    payload: v.union(v.string(), v.record(v.string(), v.any())),
     status: outboxStatusValidator,
     attemptCount: v.number(),
     nextAttemptAt: v.number(),

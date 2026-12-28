@@ -164,6 +164,71 @@ describe("tool description: optional, 0..500 code points, plain text", () => {
   });
 });
 
+const UNPAIRED_SURROGATES = ["\ud800", "\udbff", "\udc00", "\udfff", "\ud83d", "\ude00"];
+const BIDI_CONTROLS = [
+  "؜",
+  "‎",
+  "‏",
+  "‪",
+  "‫",
+  "‬",
+  "‭",
+  "‮",
+  "⁦",
+  "⁧",
+  "⁨",
+  "⁩",
+];
+
+describe("unpaired surrogates are rejected", () => {
+  it("rejects them in tool names", () => {
+    for (const lone of UNPAIRED_SURROGATES) {
+      for (const bad of [`Saw${lone}blade`, `${lone}Saw blade`, `Saw blade${lone}`]) {
+        expect(failure(validateToolName(bad)), JSON.stringify(bad)).toBe("INVALID_TOOL_NAME");
+      }
+    }
+  });
+
+  it("rejects them in descriptions", () => {
+    for (const lone of UNPAIRED_SURROGATES) {
+      for (const bad of [`a${lone}b`, `${lone}ab`, `ab${lone}`]) {
+        expect(failure(validateToolDescription(bad)), JSON.stringify(bad)).toBe(
+          "INVALID_TOOL_DESCRIPTION",
+        );
+      }
+    }
+  });
+
+  it("still accepts valid surrogate pairs", () => {
+    expect(validateToolName("Saw 🔧")).toEqual({ ok: true, value: "Saw 🔧" });
+    expect(validateToolDescription("Saw 🪚")).toEqual({ ok: true, value: "Saw 🪚" });
+  });
+});
+
+describe("bidirectional control characters are rejected", () => {
+  it("rejects them in tool names", () => {
+    for (const control of BIDI_CONTROLS) {
+      const bad = `Saw${control}blade`;
+      expect(failure(validateToolName(bad)), JSON.stringify(bad)).toBe("INVALID_TOOL_NAME");
+    }
+  });
+
+  it("rejects them in descriptions", () => {
+    for (const control of BIDI_CONTROLS) {
+      const bad = `a${control}b`;
+      expect(failure(validateToolDescription(bad)), JSON.stringify(bad)).toBe(
+        "INVALID_TOOL_DESCRIPTION",
+      );
+    }
+  });
+
+  it("keeps the zero-width joiner allowed for emoji sequences", () => {
+    const family = "👨‍👩‍👧";
+    expect(validateToolName(family)).toEqual({ ok: true, value: family });
+    expect(validateToolDescription(`Kit ${family}`)).toEqual({ ok: true, value: `Kit ${family}` });
+  });
+});
+
 describe("Clerk subject id: 1..255 characters", () => {
   it("accepts the boundaries", () => {
     expect(validateClerkSubject("u")).toEqual({ ok: true, value: "u" });

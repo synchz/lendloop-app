@@ -315,7 +315,6 @@ describe("REQ-023-AC1: notificationOutbox table", () => {
       eventType: "borrow_request.created",
       entityId: "entity_1",
       dedupeKey: "borrow_request.created:entity_1",
-      payload: { kind: "created" },
       status: "pending",
       attemptCount: 0,
       nextAttemptAt: NOW,
@@ -325,11 +324,30 @@ describe("REQ-023-AC1: notificationOutbox table", () => {
     };
   }
 
-  it("stores an event with an object or a string payload and optional result fields", async () => {
+  it("reserves the outbox shape without a payload field", () => {
+    expect(Object.keys(schema.tables.notificationOutbox.validator.fields).sort()).toEqual([
+      "attemptCount",
+      "createdAt",
+      "dedupeKey",
+      "entityId",
+      "eventId",
+      "eventType",
+      "lastErrorCode",
+      "leaseExpiresAt",
+      "leaseOwner",
+      "leaseToken",
+      "nextAttemptAt",
+      "providerRef",
+      "status",
+      "updatedAt",
+    ]);
+  });
+
+  it("stores events and optional result fields", async () => {
     const t = makeTest();
     const count = await t.run(async (ctx) => {
       await ctx.db.insert("notificationOutbox", outboxDoc() as never);
-      await ctx.db.insert("notificationOutbox", outboxDoc({ eventId: "evt_2", dedupeKey: "k2", payload: "text" }) as never);
+      await ctx.db.insert("notificationOutbox", outboxDoc({ eventId: "evt_2", dedupeKey: "k2" }) as never);
       await ctx.db.insert(
         "notificationOutbox",
         outboxDoc({ eventId: "evt_3", dedupeKey: "k3", status: "exhausted", lastErrorCode: "TIMEOUT", providerRef: "ref" }) as never,
@@ -359,7 +377,8 @@ describe("REQ-023-AC1: notificationOutbox table", () => {
     ["a non-numeric lease expiry", { leaseExpiresAt: "soon" }],
     ["a missing dedupe key", { dedupeKey: undefined }],
     ["a non-numeric attempt count", { attemptCount: "0" }],
-    ["a numeric payload", { payload: 7 }],
+    ["a payload field", { payload: { kind: "created" } }],
+    ["a string payload", { payload: "text" }],
   ])("rejects %s", async (_name, overrides) => {
     const t = makeTest();
     await expect(
