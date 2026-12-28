@@ -461,9 +461,9 @@ describe.each([
       expect(plain(c.sd.mockReminders)).toHaveLength(1);
     });
 
-    it("a refused write-back with 409 is final: counted as a conflict, not retried, not a failed run", async () => {
+    it("a refused write-back with 409 CALLBACK_STATE_CONFLICT is final: counted as a conflict, not retried, not a failed run", async () => {
       const c = context();
-      const first = await processPage(c, state(), withOne(() => reply(409, { ok: false, code: "REMINDER_CONFLICT" })));
+      const first = await processPage(c, state(), withOne(() => reply(409, { ok: false, code: "CALLBACK_STATE_CONFLICT" })));
       expect(first.error).toBeNull();
       expect(writebacksOf(first)).toHaveLength(1);
       expect(first.sleeps).toHaveLength(0);
@@ -478,7 +478,24 @@ describe.each([
       expect(writebacksOf(again)).toHaveLength(0);
     });
 
-    it.each([400, 401, 403, 404, 422])("a write-back refused with %i is final and failed: it is not retried and not sent again later", async (status) => {
+    it.each([
+      ["IDEMPOTENCY_KEY_REUSED", { ok: false, code: "IDEMPOTENCY_KEY_REUSED" }],
+      ["another code", { ok: false, code: "REMINDER_CONFLICT" }],
+      ["no code", { ok: false }],
+      ["no body", null],
+    ])("a refused write-back with 409 and %s is not a benign conflict: failed, not retried, the run ends as failed", async (_name, replyBody) => {
+      const c = context();
+      const first = await processPage(c, state(), withOne(() => reply(409, replyBody)));
+      expect(first.error).toBeNull();
+      expect(writebacksOf(first)).toHaveLength(1);
+      expect(first.sleeps).toHaveLength(0);
+      expect(totalsOf(first)).toMatchObject({ failed: 1, conflicts: 0, sent: 0 });
+      expect(plain(c.sd.reminders)).toMatchObject({ [`k:r1:${DATE}`]: { writeback: "final" } });
+      const finished = await runCode(FINISH, { items: [{ json: plain(firstJson(first)) }], taskRunner });
+      expect(finished.error?.message).toBe("REMINDER_RUN_INCOMPLETE ovr-run1");
+    });
+
+    it.each([400, 401, 403, 404, 422])("a write-back refused with %i is final and failed: it is not retried and not sent again later, and a later run fails visibly", async (status) => {
       const c = context();
       const first = await processPage(c, state(), withOne(() => reply(status, { ok: false })));
       expect(writebacksOf(first)).toHaveLength(1);
@@ -489,8 +506,10 @@ describe.each([
 
       const again = await processPage(c, state({ runId: "run2" }), withOne());
       expect(writebacksOf(again)).toHaveLength(0);
-      expect(totalsOf(again)).toMatchObject({ duplicates: 1, failed: 0 });
+      expect(totalsOf(again)).toMatchObject({ duplicates: 0, failed: 1, sent: 0 });
       expect(plain(c.sd.mockReminders)).toHaveLength(1);
+      const againFinished = await runCode(FINISH, { items: [{ json: plain(firstJson(again)) }], taskRunner });
+      expect(againFinished.error?.message).toBe("REMINDER_RUN_INCOMPLETE ovr-run2");
     });
 
     it("a write-back that could not be delivered stays pending, and the next run resumes only the write-back", async () => {

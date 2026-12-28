@@ -384,14 +384,18 @@ async function runLive(env) {
   const nowSeconds = () => Math.floor(Date.now() / 1000);
   const suffix = randomBytes(6).toString("hex");
   const requestId = `live${suffix}`;
-  const eventOf = (mutate) => {
-    const key = `borrow_request.created:${requestId}`;
+  // The valid event and its repeat use `requestId`. Every negative scenario passes its own tag, so it is its own
+  // event (own request id, event id and idempotency key): a negative request that is accepted by mistake can then
+  // never turn the later valid event into a duplicate.
+  const eventOf = (mutate, tag = "") => {
+    const id = `${requestId}${tag}`;
+    const key = `borrow_request.created:${id}`;
     const event = {
       schemaVersion: 1,
-      eventId: `evt_borrow_request_created_${requestId}`,
+      eventId: `evt_borrow_request_created_${id}`,
       eventType: "borrow_request.created",
       occurredAt: Date.now(),
-      request: { id: requestId, toolName: "Live check tool", category: "tools", startDate: "2027-01-02", endDate: "2027-01-03", status: "pending" },
+      request: { id, toolName: "Live check tool", category: "tools", startDate: "2027-01-02", endDate: "2027-01-03", status: "pending" },
       recipient: { userId: `user${suffix}`, role: "lender" },
       idempotencyKey: key,
     };
@@ -435,13 +439,16 @@ async function runLive(env) {
     }
   };
 
-  await check("bad signature is refused", () => send(eventOf(), { signature: `v1=${"0".repeat(64)}` }), 401, "code", "INVALID_SIGNATURE");
-  await check("stale timestamp is refused", () => send(eventOf(), { timestamp: nowSeconds() - 301 }), 401, "code", "STALE_TIMESTAMP");
-  await check("timestamp from the future is refused", () => send(eventOf(), { timestamp: nowSeconds() + 301 }), 401, "code", "STALE_TIMESTAMP");
-  await check("mismatched event id is refused", () => send(eventOf(), { headerEventId: "evt_other_event" }), 400, "code", "EVENT_ID_MISMATCH");
-  await check("body changed after signing is refused", () => send(eventOf((e) => (e.occurredAt = 1)), { signedText: canonical(eventOf()) }), 401, "code", "INVALID_SIGNATURE");
-  await check("another schema version is refused", () => send(eventOf((e) => (e.schemaVersion = 2))), 400, "code", "UNSUPPORTED_VERSION");
-  await check("unknown event type is refused", () => send(eventOf((e) => (e.eventType = "borrow_request.deleted"))), 400, "code", "INVALID_PAYLOAD");
+  // The window is 300 seconds, inclusive. The probes sit 360 seconds outside it, so a wall-clock second that passes
+  // between building the timestamp and the check in n8n cannot bring a probe back inside the window.
+  const WINDOW_PROBE_SECONDS = 360;
+  await check("bad signature is refused", () => send(eventOf(undefined, "n1"), { signature: `v1=${"0".repeat(64)}` }), 401, "code", "INVALID_SIGNATURE");
+  await check("stale timestamp is refused", () => send(eventOf(undefined, "n2"), { timestamp: nowSeconds() - WINDOW_PROBE_SECONDS }), 401, "code", "STALE_TIMESTAMP");
+  await check("timestamp from the future is refused", () => send(eventOf(undefined, "n3"), { timestamp: nowSeconds() + WINDOW_PROBE_SECONDS }), 401, "code", "STALE_TIMESTAMP");
+  await check("mismatched event id is refused", () => send(eventOf(undefined, "n4"), { headerEventId: "evt_other_event" }), 400, "code", "EVENT_ID_MISMATCH");
+  await check("body changed after signing is refused", () => send(eventOf((e) => (e.occurredAt = 1), "n5"), { signedText: canonical(eventOf(undefined, "n5")) }), 401, "code", "INVALID_SIGNATURE");
+  await check("another schema version is refused", () => send(eventOf((e) => (e.schemaVersion = 2), "n6")), 400, "code", "UNSUPPORTED_VERSION");
+  await check("unknown event type is refused", () => send(eventOf((e) => (e.eventType = "borrow_request.deleted"), "n7")), 400, "code", "INVALID_PAYLOAD");
   await check("valid event is accepted", () => send(eventOf()), 200, "outcome", "accepted");
 
   // The workflow remembers the key when its run ends, also when the run ends as failed (the event above names a

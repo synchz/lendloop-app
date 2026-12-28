@@ -344,16 +344,33 @@ describe("write-backs: bounded retry, and a 409 is final", () => {
     expect(run.lastState).toMatchObject({ totals: { sent: 1, failed: 1 } });
   });
 
-  it.each(["CALLBACK_STATE_CONFLICT", "IDEMPOTENCY_KEY_REUSED"])("treats a 409 %s as final: sent once, never retried", async (code) => {
+  it("treats a 409 CALLBACK_STATE_CONFLICT as a final, benign conflict: sent once, never retried, the run succeeds", async () => {
     const secret = randomSecret();
     const run = await runWorkflow(secret, {
       pages: twoItems,
-      writeback: (body) => (body.requestId === "req1" ? { statusCode: 409, body: { ok: false, code } } : null),
+      writeback: (body) => (body.requestId === "req1" ? { statusCode: 409, body: { ok: false, code: "CALLBACK_STATE_CONFLICT" } } : null),
     });
     expect(reminderCalls(run).filter((call) => parsedBody(call).requestId === "req1")).toHaveLength(1);
     expect(run.sleeps).toEqual([]);
     expect(run.error).toBeNull();
     expect(run.finished).toMatchObject({ totals: { items: 2, sent: 1, conflicts: 1, failed: 0 } });
+  });
+
+  it.each([
+    ["IDEMPOTENCY_KEY_REUSED", { ok: false, code: "IDEMPOTENCY_KEY_REUSED" }],
+    ["another code", { ok: false, code: "SOMETHING_ELSE" }],
+    ["no code", { ok: false }],
+    ["no body", undefined],
+  ])("counts a 409 with %s as failed, never retries it, and fails the run visibly", async (_name, replyBody) => {
+    const secret = randomSecret();
+    const run = await runWorkflow(secret, {
+      pages: twoItems,
+      writeback: (body) => (body.requestId === "req1" ? { statusCode: 409, body: replyBody } : null),
+    });
+    expect(reminderCalls(run).filter((call) => parsedBody(call).requestId === "req1")).toHaveLength(1);
+    expect(run.sleeps).toEqual([]);
+    expect(run.error?.message).toMatch(/^REMINDER_RUN_INCOMPLETE ovr-/);
+    expect(run.lastState).toMatchObject({ totals: { items: 2, sent: 1, conflicts: 0, failed: 1 } });
   });
 
   it.each([400, 401, 403, 404, 413])("never retries a %i, and the run fails visibly", async (status) => {
@@ -407,13 +424,35 @@ describe("a rerun on the same UTC day does not create a second reminder", () => 
     expect((shared.staticData.mockReminders as unknown[]).length).toBe(2);
   });
 
-  it("does not repeat an item whose write-back was refused for good", async () => {
+  it("does not repeat an item whose write-back was refused for good, and fails the later run visibly", async () => {
     const secret = randomSecret();
     const shared = { staticData: {} as Json, clock: { now: NOW_MS } };
     await runWorkflow(secret, { pages, writeback: () => ({ statusCode: 400, body: { ok: false, code: "INVALID_PAYLOAD" } }) }, shared, "1");
     const second = await runWorkflow(secret, { pages }, shared, "2");
     expect(reminderCalls(second)).toHaveLength(0);
+    expect(second.error?.message).toMatch(/^REMINDER_RUN_INCOMPLETE ovr-/);
+    expect(second.lastState).toMatchObject({ totals: { items: 2, sent: 0, failed: 2, duplicates: 0 } });
+    expect((shared.staticData.mockReminders as unknown[]).length).toBe(2);
+  });
+
+  it("does not repeat an item whose write-back got a 409 other than CALLBACK_STATE_CONFLICT, and fails the later run visibly", async () => {
+    const secret = randomSecret();
+    const shared = { staticData: {} as Json, clock: { now: NOW_MS } };
+    await runWorkflow(secret, { pages, writeback: (body) => (body.requestId === "req1" ? { statusCode: 409, body: { ok: false, code: "IDEMPOTENCY_KEY_REUSED" } } : null) }, shared, "1");
+    const second = await runWorkflow(secret, { pages }, shared, "2");
+    expect(reminderCalls(second)).toHaveLength(0);
+    expect(second.error?.message).toMatch(/^REMINDER_RUN_INCOMPLETE ovr-/);
+    expect(second.lastState).toMatchObject({ totals: { items: 2, sent: 0, failed: 1, duplicates: 1 } });
+  });
+
+  it("counts an item whose record is done as a duplicate and the run succeeds", async () => {
+    const secret = randomSecret();
+    const shared = { staticData: {} as Json, clock: { now: NOW_MS } };
+    await runWorkflow(secret, { pages, writeback: (body) => (body.requestId === "req1" ? { statusCode: 409, body: { ok: false, code: "CALLBACK_STATE_CONFLICT" } } : null) }, shared, "1");
+    const second = await runWorkflow(secret, { pages }, shared, "2");
+    expect(reminderCalls(second)).toHaveLength(0);
     expect(second.error).toBeNull();
+    expect(second.finished).toMatchObject({ totals: { items: 2, sent: 0, duplicates: 2, failed: 0 } });
   });
 
   it("treats the next day's key as a new reminder", async () => {
