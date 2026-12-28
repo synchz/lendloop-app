@@ -7,6 +7,8 @@ import type {
 } from "convex/server";
 
 import type { BorrowStatus } from "./domain/catalog";
+import type { FailureClass } from "./domain/automationContract";
+import { FAILURE_CODES, failureClassForCode } from "./domain/dispatch";
 import { requireAdminAccess, requireViewer } from "./lib/identity";
 import {
   ADMIN_LIST_LIMIT,
@@ -47,6 +49,21 @@ import type schema from "./schema";
  *   Rows hold names, categories, dates, statuses and a short non-contact
  *   reference for each person; no subject, issuer or contact data. listLoans
  *   covers every status and includes loans on removed listings.
+ * - listDeliveryFailures: admin only, read only, bounded. Shows what delivery
+ *   gave up on, so nothing fails silently: the notification events that were
+ *   exhausted (event id, event type, attempt count, safe failure code, failure
+ *   class, times and the correlation ids that workflow failure reports carried for
+ *   the event) and the workflow failure reports themselves (event id, class, code,
+ *   workflow, execution and correlation ids, time, and the event's type and status
+ *   when the event is known). Each of the two lists reads at most ADMIN_LIST_LIMIT
+ *   rows, newest first, and says whether it was cut short. Exhausted events are
+ *   ordered by when they were exhausted (updatedAt, which an exhausted row never
+ *   changes again); reports are ordered by when they were received. Events that
+ *   wait with DELIVERY_NOT_CONFIGURED are still pending, so they are not listed
+ *   here; they can be seen only in the Convex dashboard. It returns no payload,
+ *   recipient, lease, provider reference or secret, and it changes nothing.
+ *   Replaying an exhausted event is not an admin power (Decision 0004); recovery is
+ *   a follow-up that needs an owner decision.
  * - markTrusted / unmarkTrusted: admin only, for a user that exists (USER_NOT_FOUND
  *   otherwise). Sets or clears the optional trustedLender flag (absent means
  *   false). Idempotent. The flag only drives a badge in authenticated views and
@@ -94,6 +111,41 @@ export type AdminLoan = {
 };
 
 export type AdminLender = { id: string; ref: string; trustedLender: boolean };
+
+// An event whose delivery was given up on. failureClass is derived from the stored
+// safe code; correlationIds come from the workflow failure reports for the event.
+export type AdminDeliveryFailure = {
+  id: string;
+  eventId: string;
+  eventType: string;
+  attemptCount: number;
+  failureCode: string | null;
+  failureClass: FailureClass;
+  createdAt: number;
+  exhaustedAt: number;
+  correlationIds: string[];
+};
+
+export type AdminWorkflowFailure = {
+  id: string;
+  eventId: string;
+  eventType: string | null;
+  eventStatus: string | null;
+  failureClass: FailureClass;
+  errorCode: string;
+  workflowId: string | null;
+  executionId: string | null;
+  correlationId: string | null;
+  receivedAt: number;
+};
+
+export type AdminDeliveryFailures = {
+  exhausted: AdminList<AdminDeliveryFailure>;
+  workflowFailures: AdminList<AdminWorkflowFailure>;
+};
+
+// Most workflow failure reports read per event to collect correlation ids.
+const CORRELATION_REPORTS_PER_EVENT = 5;
 
 /*
  * A short label that lets an admin tell people apart without contact data. It is
@@ -214,6 +266,77 @@ export const listLenders = queryGeneric({
       }),
     );
     return { rows, truncated };
+  },
+});
+
+export const listDeliveryFailures = queryGeneric({
+  args: {},
+  handler: async (ctx): Promise<AdminDeliveryFailures> => {
+    const c = readCtx(ctx);
+    await requireAdminAccess(c);
+
+    const exhaustedEvents = await c.db
+      .query("notificationOutbox")
+      // An exhausted row is terminal, so its updatedAt is the time it was exhausted.
+      .withIndex("by_status_updatedAt", (q) => q.eq("status", "exhausted"))
+      .order("desc")
+      .take(ADMIN_LIST_LIMIT + 1);
+    const exhaustedPage = bounded(exhaustedEvents);
+    // Rows are built from named fields, so no payload, lease or provider data leaks.
+    const exhaustedRows: AdminDeliveryFailure[] = [];
+    for (const event of exhaustedPage.page) {
+      const reports = await c.db
+        .query("automationFailures")
+        .withIndex("by_eventId", (q) => q.eq("eventId", event.eventId))
+        .order("desc")
+        .take(CORRELATION_REPORTS_PER_EVENT);
+      const correlationIds = new Set<string>();
+      for (const report of reports) {
+        if (report.correlationId !== undefined) correlationIds.add(report.correlationId);
+      }
+      exhaustedRows.push({
+        id: event._id,
+        eventId: event.eventId,
+        eventType: event.eventType,
+        attemptCount: event.attemptCount,
+        failureCode: event.lastErrorCode ?? null,
+        failureClass: failureClassForCode(event.lastErrorCode ?? FAILURE_CODES.UNKNOWN),
+        createdAt: event.createdAt,
+        exhaustedAt: event.updatedAt,
+        correlationIds: [...correlationIds],
+      });
+    }
+
+    const reportRows = await c.db
+      .query("automationFailures")
+      .withIndex("by_receivedAt")
+      .order("desc")
+      .take(ADMIN_LIST_LIMIT + 1);
+    const reportPage = bounded(reportRows);
+    const workflowRows: AdminWorkflowFailure[] = [];
+    for (const report of reportPage.page) {
+      const event = await c.db
+        .query("notificationOutbox")
+        .withIndex("by_eventId", (q) => q.eq("eventId", report.eventId))
+        .first();
+      workflowRows.push({
+        id: report._id,
+        eventId: report.eventId,
+        eventType: event === null ? null : event.eventType,
+        eventStatus: event === null ? null : event.status,
+        failureClass: report.failureClass,
+        errorCode: report.errorCode,
+        workflowId: report.workflowId ?? null,
+        executionId: report.executionId ?? null,
+        correlationId: report.correlationId ?? null,
+        receivedAt: report.receivedAt,
+      });
+    }
+
+    return {
+      exhausted: { rows: exhaustedRows, truncated: exhaustedPage.truncated },
+      workflowFailures: { rows: workflowRows, truncated: reportPage.truncated },
+    };
   },
 });
 

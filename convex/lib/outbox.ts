@@ -21,8 +21,8 @@ import { throwDomainError } from "./validators";
  * row by convex/domain/events.ts, so nothing the caller holds in memory can
  * reach the event.
  *
- * This helper does no network call, no scheduling and no delivery. A later
- * dispatcher reads pending rows through a signed endpoint.
+ * This helper does no network call, no scheduling and no delivery. The
+ * dispatcher (convex/automation.ts) claims pending rows later and sends them.
  *
  * The caller supplies the time so that one mutation uses one clock reading for
  * its own timestamps and for the event.

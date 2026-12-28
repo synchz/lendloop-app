@@ -85,6 +85,54 @@ describe("the signing secret comes only from the environment and fails closed", 
     expect(await verify(request, { secret })).toEqual(refused("AUTOMATION_NOT_CONFIGURED"));
   });
 
+  // The minimum is 32 bytes in UTF-8, not 32 characters (Decision 0014).
+  const bytesOf = (text: string) => new TextEncoder().encode(text).length;
+  const SHORT_SECRETS: Array<[string, string]> = [
+    ["31 ASCII bytes", "a".repeat(31)],
+    ["31 bytes from 16 characters (15 two-byte characters and one ASCII)", `${"é".repeat(15)}a`],
+    ["31 bytes from 10 characters (7 four-byte characters and 3 ASCII)", `${"\u{1F6E0}".repeat(7)}abc`],
+    ["a single byte", "a"],
+  ];
+  const LONG_ENOUGH_SECRETS: Array<[string, string]> = [
+    ["32 ASCII bytes", "a".repeat(32)],
+    ["32 bytes from 16 two-byte characters", "é".repeat(16)],
+    ["32 bytes from 8 four-byte characters", "\u{1F6E0}".repeat(8)],
+  ];
+
+  it("the multi-byte fixtures have the byte lengths they claim", () => {
+    for (const [name, secret] of SHORT_SECRETS.slice(0, 3)) expect(bytesOf(secret), name).toBe(31);
+    for (const [name, secret] of LONG_ENOUGH_SECRETS) expect(bytesOf(secret), name).toBe(32);
+    // The limit counts bytes: this secret has 16 characters but only 31 bytes.
+    expect(SHORT_SECRETS[1][1]).toHaveLength(16);
+  });
+
+  it.each(SHORT_SECRETS)("readWebhookSecret is null for %s", (_name, value) => {
+    vi.stubEnv("LENDLOOP_WEBHOOK_SECRET", value);
+    expect(readWebhookSecret()).toBeNull();
+  });
+
+  it.each(LONG_ENOUGH_SECRETS)("readWebhookSecret returns %s", (_name, value) => {
+    vi.stubEnv("LENDLOOP_WEBHOOK_SECRET", value);
+    expect(readWebhookSecret()).toBe(value);
+  });
+
+  it.each(SHORT_SECRETS)("signAutomationRequest does not sign with %s", async (_name, secret) => {
+    expect(
+      await signAutomationRequest({ secret, timestampSeconds: NOON_SECONDS, eventId: BODY.eventId, method: "POST", path: PATH, body: BODY }),
+    ).toEqual(refused("AUTOMATION_NOT_CONFIGURED"));
+  });
+
+  it.each(LONG_ENOUGH_SECRETS)("signAutomationRequest signs with %s, and the request verifies", async (_name, secret) => {
+    const request = await signed({ secret });
+    expect(request.headers["X-LendLoop-Signature"]).toMatch(/^v1=[0-9a-f]{64}$/);
+    expect(await verify(request, { secret })).toMatchObject({ ok: true });
+  });
+
+  it.each(SHORT_SECRETS)("verification also fails closed for %s", async (_name, secret) => {
+    const request = await signed();
+    expect(await verify(request, { secret })).toEqual(refused("AUTOMATION_NOT_CONFIGURED"));
+  });
+
   it("never puts the secret or the signature in a refusal", async () => {
     const request = await signed();
     const results = [

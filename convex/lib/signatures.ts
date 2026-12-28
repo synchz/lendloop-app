@@ -22,8 +22,9 @@ import { fail, ok, type Result } from "../domain/errors";
  *
  * Only the Web Crypto API is used (crypto.subtle), so the same code runs in the
  * Convex runtime and in Node. The secret is read only from the environment
- * variable LENDLOOP_WEBHOOK_SECRET (readWebhookSecret); with it unset or blank
- * every request is refused (AUTOMATION_NOT_CONFIGURED). Nothing here logs, and no
+ * variable LENDLOOP_WEBHOOK_SECRET (readWebhookSecret); with it unset, blank or
+ * shorter than 32 bytes in UTF-8 every request is refused, signed or verified
+ * (AUTOMATION_NOT_CONFIGURED). Nothing here logs, and no
  * result carries a secret, a signature, a body or the rejected value: failures are
  * stable codes only.
  *
@@ -77,13 +78,17 @@ export function constantTimeEqual(a: string, b: string): boolean {
   return difference === 0;
 }
 
+// The shortest signing secret accepted, in UTF-8 bytes (not characters).
+export const MIN_SECRET_BYTES = 32;
+
 function isUsableSecret(secret: string | null | undefined): secret is string {
-  return typeof secret === "string" && secret.trim() !== "";
+  return typeof secret === "string" && secret.trim() !== "" && encoder.encode(secret).length >= MIN_SECRET_BYTES;
 }
 
 /**
- * The shared signing secret, from the environment only. Null when it is unset or
- * blank, which makes every automation request fail closed.
+ * The shared signing secret, from the environment only. Null when it is unset,
+ * blank or shorter than 32 bytes in UTF-8, which makes every automation request
+ * fail closed (the same secret signs requests in both directions).
  */
 export function readWebhookSecret(): string | null {
   const value = process.env.LENDLOOP_WEBHOOK_SECRET;

@@ -166,6 +166,7 @@ describe("REQ-023-AC1: reserved tables and indexes", () => {
       by_status_nextAttemptAt: ["status", "nextAttemptAt"],
       by_eventId: ["eventId"],
       by_status_leaseExpiresAt: ["status", "leaseExpiresAt"],
+      by_status_updatedAt: ["status", "updatedAt"],
     });
   });
 });

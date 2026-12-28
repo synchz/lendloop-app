@@ -13,3 +13,4 @@ One note per task. Each note uses the same sections: Requirement, Use cases, Acc
 | TASK-BORROW | [Borrow requests, owner decisions, returns and scoped views](TASK-BORROW.md) |
 | TASK-ADMIN | [Admin removal, all loans and trusted lenders](TASK-ADMIN.md) |
 | TASK-CONTRACT | [Signed automation contract, canonical JSON and idempotent write-backs](TASK-CONTRACT.md) |
+| TASK-DISPATCH | [Outbox dispatcher, leases, retries, durable failures and the signed callback](TASK-DISPATCH.md) |

@@ -98,25 +98,38 @@ describe("convex/lib/signatures.ts", () => {
 });
 
 describe("convex/automation.ts", () => {
+  // Changed on purpose by TASK-DISPATCH: the dispatcher functions live here, so the
+  // list grows, and the rules below are narrowed to what each one may do. The
+  // dispatcher's own checks are in tests/dispatch/dispatch-source.test.ts.
   it("registers only internal functions", () => {
     expect(automation).not.toMatch(/(?<![A-Za-z])(mutationGeneric|queryGeneric|actionGeneric|httpActionGeneric)\s*\(/);
     expect([...automation.matchAll(/export const (\w+) = (internal\w+Generic)\(/g)].map((match) => `${match[1]}:${match[2]}`)).toEqual([
       "applyCommand:internalMutationGeneric",
       "overdueQuery:internalQueryGeneric",
+      "claimBatch:internalMutationGeneric",
+      "completeDelivery:internalMutationGeneric",
+      "dispatchPending:internalActionGeneric",
+      "sweepOutbox:internalMutationGeneric",
     ]);
   });
 
-  it("reads no environment or identity, logs nothing and calls no service", () => {
-    expect(automation).not.toMatch(/process\.env|ctx\.auth|console\.|\bfetch\s*\(|scheduler|runAfter/);
+  it("reads no identity and logs nothing; its one environment read and one outbound call are the dispatcher's", () => {
+    expect(automation).not.toMatch(/ctx\.auth|getUserIdentity|console\./);
+    expect([...automation.matchAll(/process\.env\.?\[?\s*["']?([A-Za-z0-9_]+)/g)].map((match) => match[1])).toEqual(["N8N_WEBHOOK_URL"]);
+    expect([...automation.matchAll(/\bfetch\s*\(/g)]).toHaveLength(1);
+    // The only scheduling is the dispatcher scheduling itself.
+    expect([...automation.matchAll(/scheduler\.(\w+)\(/g)].map((match) => match[1])).toEqual(["runAfter", "runAfter"]);
   });
 
-  it("never writes the outbox, a request, a tool or a user", () => {
+  it("never writes a request, a tool or a user, and never deletes or replaces a row", () => {
     expect([...automation.matchAll(/db\.insert\(\s*"([A-Za-z]+)"/g)].map((match) => match[1]).sort()).toEqual([
       "automationFailures",
       "automationReceipts",
       "overdueReminders",
     ]);
-    expect(automation).not.toMatch(/db\.(patch|replace|delete)\(/);
+    expect(automation).not.toMatch(/db\.(replace|delete)\(/);
+    // Rows are changed only by id, through the helpers that hold the outbox rules.
+    expect([...automation.matchAll(/db\.patch\(\s*([A-Za-z.]+)/g)].map((match) => match[1])).not.toContain("requestId");
   });
 
   it("looks a receipt up before it applies anything", () => {

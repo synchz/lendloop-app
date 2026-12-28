@@ -167,6 +167,27 @@ export const overdueQueryArgs = {
   cursor: v.optional(v.string()),
 };
 
+/*
+ * What a delivery attempt came to, as the dispatcher reports it to the internal
+ * completion function. A code is checked again by safeFailureCode before it is
+ * stored, so only a stable upper case code can reach a row. No body, header or
+ * exception text is part of a result.
+ */
+export const deliveryResultValidator = v.union(
+  v.object({ kind: v.literal("sent") }),
+  v.object({ kind: v.literal("retry"), code: v.string(), retryAfterMs: v.optional(v.number()) }),
+  v.object({ kind: v.literal("permanent"), code: v.string() }),
+  v.object({ kind: v.literal("unconfigured") }),
+);
+
+// A worker names the row and the lease token it was given. The row accepts the
+// result only while that token is still the row's lease.
+export const completeDeliveryArgs = {
+  outboxId: v.id("notificationOutbox"),
+  leaseToken: v.string(),
+  result: deliveryResultValidator,
+};
+
 // Tool content supplied by the owner. Length and text rules: validateToolInput.
 const toolContentArgs = {
   name: v.string(),

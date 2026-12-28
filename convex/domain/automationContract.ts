@@ -58,9 +58,9 @@ export type EventWritebackOutcome = (typeof EVENT_WRITEBACK_OUTCOMES)[number];
 export const FAILURE_CLASSES = ["transient", "permanent", "unknown"] as const;
 export type FailureClass = (typeof FAILURE_CLASSES)[number];
 
-// What a successful write answers. "recorded": a row was written. "accepted":
-// the command was validated and receipted (the delivery state itself is applied
-// by the dispatcher task).
+// What a successful write answers. "recorded": a row was written. "accepted": the
+// event write-back was validated, applied to the outbox row (or already agreed
+// with a terminal row) and receipted.
 export const RECEIPT_OUTCOMES = ["recorded", "accepted"] as const;
 export type ReceiptOutcome = (typeof RECEIPT_OUTCOMES)[number];
 

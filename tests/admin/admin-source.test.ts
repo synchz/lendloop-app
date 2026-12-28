@@ -25,10 +25,21 @@ const identity = readCode("../../convex/lib/identity.ts");
 const handlers = admin.split(/(?=export const \w+ = (?:mutation|query)Generic)/).slice(1);
 
 describe("the admin function surface", () => {
+  // Changed on purpose by TASK-DISPATCH: listDeliveryFailures is a read of what
+  // delivery gave up on. It adds no power: it decides, replays and writes nothing.
   it("exports exactly the three admin powers and their supporting reads", () => {
     const names = [...admin.matchAll(/export const (\w+) = (?:mutation|query)Generic/g)].map((m) => m[1]).sort();
     expect(names).toEqual(
-      ["isAdmin", "listLenders", "listListings", "listLoans", "markTrusted", "removeListing", "unmarkTrusted"].sort(),
+      [
+        "isAdmin",
+        "listDeliveryFailures",
+        "listLenders",
+        "listListings",
+        "listLoans",
+        "markTrusted",
+        "removeListing",
+        "unmarkTrusted",
+      ].sort(),
     );
   });
 
@@ -44,7 +55,7 @@ describe("the admin function surface", () => {
 
 describe("every admin function authenticates and checks the role on the server", () => {
   it("each handler calls the admin check, except isAdmin which reads the caller's own role", () => {
-    expect(handlers).toHaveLength(7);
+    expect(handlers).toHaveLength(8);
     for (const handler of handlers) {
       if (/^export const isAdmin\b/.test(handler)) {
         expect(handler).toMatch(/requireViewer\(/);
@@ -71,7 +82,12 @@ describe("every admin function authenticates and checks the role on the server",
 describe("what the admin functions may write", () => {
   it("never deletes or replaces a row, never inserts, and never writes an event", () => {
     expect(admin).not.toMatch(/db\.(delete|replace|insert)\(/);
-    expect(admin).not.toMatch(/enqueueOutboxEvent|notificationOutbox/);
+    expect(admin).not.toMatch(/enqueueOutboxEvent/);
+    // The outbox may be read (the delivery failure listing) and never written.
+    const mentions = [...admin.matchAll(/notificationOutbox/g)];
+    const reads = [...admin.matchAll(/db\s*\.query\(\s*"notificationOutbox"/g)];
+    expect(mentions.length).toBeGreaterThan(0);
+    expect(mentions).toHaveLength(reads.length);
   });
 
   it("patches only a listing's removal fields and a user's trusted flag", () => {
@@ -96,6 +112,7 @@ describe("argument shapes and bounds", () => {
     expect(ADMIN_LIST_LIMIT).toBeGreaterThan(0);
     expect(ADMIN_LIST_LIMIT).toBeLessThanOrEqual(500);
     expect(admin).not.toMatch(/\.collect\(\)/);
-    expect([...admin.matchAll(/\.take\(ADMIN_LIST_LIMIT \+ 1\)/g)]).toHaveLength(3);
+    // Three lists, plus the two lists of the delivery failure listing.
+    expect([...admin.matchAll(/\.take\(ADMIN_LIST_LIMIT \+ 1\)/g)]).toHaveLength(5);
   });
 });

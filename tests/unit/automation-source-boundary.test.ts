@@ -106,20 +106,30 @@ describe("convex/http.ts", () => {
   });
 });
 
+// Changed on purpose by TASK-DISPATCH: the dispatcher is part of this module, so it
+// now defines six internal functions, reads the webhook address, makes the one
+// outbound request and schedules itself. The rules are narrowed, not dropped; the
+// dispatcher's own checks are in tests/dispatch/dispatch-source.test.ts.
 describe("convex/automation.ts", () => {
   it("defines internal functions only", () => {
     expect([...automation.matchAll(/export const (\w+) = (\w+)\(/g)].map((match) => [match[1], match[2]])).toEqual([
       ["applyCommand", "internalMutationGeneric"],
       ["overdueQuery", "internalQueryGeneric"],
+      ["claimBatch", "internalMutationGeneric"],
+      ["completeDelivery", "internalMutationGeneric"],
+      ["dispatchPending", "internalActionGeneric"],
+      ["sweepOutbox", "internalMutationGeneric"],
     ]);
     expect(automation).not.toMatch(/\b(mutationGeneric|queryGeneric|actionGeneric|httpActionGeneric)\(/);
   });
 
-  it("reads no environment, logs nothing, calls nothing and schedules nothing", () => {
-    expect(automation).not.toMatch(/process\.env|"use node"/);
+  it("reads one environment variable, never logs and makes one outbound request", () => {
+    expect(automation).not.toMatch(/"use node"/);
     expect(automation).not.toMatch(LOGGING);
-    expect(automation).not.toMatch(NETWORK);
-    expect(automation).not.toMatch(/scheduler|runAfter|runAt|ctx\.run(Mutation|Query|Action)/);
+    expect([...automation.matchAll(/process\.env\.?\[?\s*["']?([A-Za-z0-9_]+)/g)].map((match) => match[1])).toEqual(["N8N_WEBHOOK_URL"]);
+    expect([...automation.matchAll(/\bfetch\s*\(/g)]).toHaveLength(1);
+    expect(automation).not.toMatch(/XMLHttpRequest|WebSocket|node:(http|https|net|dns|tls|child_process)|axios|undici/);
+    expect(automation).not.toMatch(/runAt|ctx\.runAction/);
   });
 
   it("never reads an owner, role, trusted flag, availability or overdue status from the command", () => {
