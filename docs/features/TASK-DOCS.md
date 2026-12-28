@@ -60,7 +60,8 @@ The coverage by goal part:
 
 ## Out of scope and known limits
 
-- **Historical, when this task was written: the Docker route had not been run.** Route B was verified later on `14f359a` (see Manual evidence). Docker is not installed on the host where these documents were written. The image tags `docker.n8n.io/n8nio/n8n:2.50.20` and `node:24.24.0-bookworm-slim` were not pulled and not checked for existence. `docker compose config --quiet` was not run.
+- **Historical:** when this task was originally written, the Docker route had not been run; Route B was verified later on `14f359a` (see Manual evidence).
+- At that time, Docker was not installed on the host where these documents were written. The image tags `docker.n8n.io/n8nio/n8n:2.50.20` and `node:24.24.0-bookworm-slim` were not pulled and not checked for existence. `docker compose config --quiet` was not run.
 - Convex is not in the Compose file: the backend image was not pinned or tried. Compose uses host networking, which works on Linux only.
 - Real Clerk sign-in was not run by this task. The Clerk JWT template steps follow Clerk's documented flow and were not tried by this task. The signed-in journeys were extended later by [TASK-FINAL-FOLLOWUP](TASK-FINAL-FOLLOWUP.md); no result for them is recorded here.
 - The README's `npx convex dev` description (local deployment with no account, printed addresses) is from earlier local runs and Convex's documented behaviour, not re-run here.
