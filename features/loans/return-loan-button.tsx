@@ -20,7 +20,13 @@ type Props = {
 export function ReturnLoanButton({ toolName, startDate, endDate, busy, onReturn }: Props) {
   const range = startDate && endDate ? `, ${startDate} to ${endDate}` : "";
   return (
-    <button type="button" aria-label={`Mark returned: ${toolName}${range}`} disabled={busy} onClick={onReturn}>
+    <button
+      type="button"
+      className="btn btn-secondary"
+      aria-label={`Mark returned: ${toolName}${range}`}
+      disabled={busy}
+      onClick={onReturn}
+    >
       Mark returned
     </button>
   );

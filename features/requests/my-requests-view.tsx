@@ -93,9 +93,9 @@ function Ready({ requests, actions, busyId, error }: MyRequestsViewProps & { req
       {errorNote}
       {/* Plain text, not a status region: a live refresh must not announce it again. */}
       <p>{`${count} ${count === 1 ? "request" : "requests"} shown.`}</p>
-      <ul aria-label="My requests">
+      <ul className="card-list" aria-label="My requests">
         {requests.map((request) => (
-          <li key={request.id}>
+          <li key={request.id} className="request-card">
             <RequestSummary
               toolName={request.toolName}
               category={request.category}
@@ -105,7 +105,7 @@ function Ready({ requests, actions, busyId, error }: MyRequestsViewProps & { req
               overdue={request.overdue}
             />
             {request.status === "approved" ? (
-              <p>
+              <div className="card-actions">
                 <ReturnLoanButton
                   toolName={request.toolName}
                   startDate={request.startDate}
@@ -113,7 +113,7 @@ function Ready({ requests, actions, busyId, error }: MyRequestsViewProps & { req
                   busy={busyId !== null}
                   onReturn={() => void actions.markReturned(request.id)}
                 />
-              </p>
+              </div>
             ) : null}
           </li>
         ))}

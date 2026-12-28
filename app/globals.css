@@ -1,31 +1,165 @@
 /*
- * Colours are set for both schemes, so the page background never depends on the
- * browser's own default while the link colours follow the scheme. Contrast on the
- * page background is at least 4.5:1 for text and for links, visited ones included
- * (light: text about 17:1, link about 8.5:1, visited about 11:1; dark: text about
- * 16:1, link and visited about 10:1).
+ * Warm Neighbourhood Tool Library design system.
+ * Colours are set for both schemes. The colour pairs the pages use are checked by
+ * tests/unit/ui-contrast.test.ts: at least 4.5:1 for text and links, at least 3:1
+ * for control borders and focus rings, in the light and the dark scheme.
+ * Fonts are system font stacks only; no web font is loaded from anywhere.
  */
+
+/* ===== DESIGN TOKENS ===== */
 :root {
   color-scheme: light dark;
-  --page-background: #ffffff;
-  --page-text: #1a1a1a;
-  --link: #0645ad;
-  --link-visited: #551a8b;
-  --link-active: #b00020;
-  background-color: var(--page-background);
-  color: var(--page-text);
+
+  /* Canvas and surfaces */
+  --color-bg: #FAF7F2;
+  --color-surface: #FFFFFF;
+  --color-surface-raised: #F5F0E8;
+
+  /* Ink */
+  --color-ink: #1E2B23;
+  --color-ink-muted: #4a5950;
+
+  /* Accent: deep terracotta, 5.64:1 with white text */
+  --color-accent: #A3501F;
+  --color-accent-hover: #8F3E10;
+  --color-accent-fg: #FFFFFF;
+
+  /* Borders and shadows. --color-border is for card edges and dividers only; the
+   * edge of a form control or an outlined button uses --color-control-border
+   * (>= 3:1 against the surfaces it sits on). */
+  --color-border: #D6CFC4;
+  --color-control-border: #7D7366;
+  --radius-card: 0.5rem;
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.04);
+
+  /* Semantic actions */
+  --color-destructive: #B91C1C;
+
+  /* Status badge tokens — text must be on badge bg at >= 4.5:1 */
+  --badge-available-bg: #dcf5e7;
+  --badge-available-text: #144d28;
+  --badge-pending-bg: #fef3c7;
+  --badge-pending-text: #5a3800;
+  --badge-approved-bg: #dcf5e7;
+  --badge-approved-text: #144d28;
+  --badge-declined-bg: #ede9e3;
+  --badge-declined-text: #3b3b3b;
+  --badge-returned-bg: #dbeafe;
+  --badge-returned-text: #1e3a5f;
+  --badge-overdue-bg: #fee2e2;
+  --badge-overdue-text: #7f1d1d;
+  --badge-trusted-bg: #dcf5e7;
+  --badge-trusted-text: #144d28;
+  --badge-category-bg: #EDE9E3;
+  --badge-category-text: #2b3630;
+  --badge-condition-bg: #EDE9E3;
+  --badge-condition-text: #2b3630;
+
+  /* Links: #A3501F on #FAF7F2 = 5.28:1; visited #7a3a14 = 8.04:1 */
+  --link: #A3501F;
+  --link-visited: #7a3a14;
+  --link-active: #8F3E10;
+
+  background-color: var(--color-bg);
+  color: var(--color-ink);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --page-background: #121212;
-    --page-text: #ececec;
-    --link: #9ec1ff;
-    --link-visited: #d0b3ff;
-    --link-active: #ffb3b8;
+    --color-bg: #1A1915;
+    --color-surface: #252420;
+    --color-surface-raised: #2E2B25;
+
+    --color-ink: #EDE9DF;
+    --color-ink-muted: #9A9488;
+
+    --color-accent: #D97B45;
+    --color-accent-hover: #E8894E;
+    --color-accent-fg: #1A1915;
+
+    --color-border: #3D3A32;
+    --color-control-border: #8A8478;
+    --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.04);
+
+    --color-destructive: #F87171;
+
+    --badge-available-bg: #0f3320;
+    --badge-available-text: #6ee7a8;
+    --badge-pending-bg: #2d1f00;
+    --badge-pending-text: #fbbf24;
+    --badge-approved-bg: #0f3320;
+    --badge-approved-text: #6ee7a8;
+    --badge-declined-bg: #2E2B25;
+    --badge-declined-text: #bab4ab;
+    --badge-returned-bg: #0d2a40;
+    --badge-returned-text: #7dd3fc;
+    --badge-overdue-bg: #3d0d0d;
+    --badge-overdue-text: #fca5a5;
+    --badge-trusted-bg: #0f3320;
+    --badge-trusted-text: #6ee7a8;
+    --badge-category-bg: #2E2B25;
+    --badge-category-text: #bab4ab;
+    --badge-condition-bg: #2E2B25;
+    --badge-condition-text: #bab4ab;
+
+    --link: #E8894E;
+    --link-visited: #D97B45;
+    --link-active: #F59A5F;
   }
 }
 
+/* ===== BASE RESET ===== */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+/*
+ * The signed-in header is sticky only on wide screens (see LAYOUT: HEADER), where it
+ * is one row of about 3.5rem, or two rows if the links wrap. Focus and anchor
+ * scrolling stop below it, so a focused control is never hidden under it.
+ */
+html {
+  scroll-padding-top: 7rem;
+}
+
+/* ===== BODY ===== */
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-size: 1rem;
+  line-height: 1.6;
+  background-color: var(--color-bg);
+  color: var(--color-ink);
+}
+
+/* ===== TYPOGRAPHY ===== */
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  margin-top: 0;
+  margin-bottom: 0.5em;
+  color: var(--color-ink);
+}
+
+h1 { font-size: clamp(1.6rem, 4vw, 2.25rem); }
+h2 { font-size: clamp(1.25rem, 3vw, 1.6rem); }
+h3 { font-size: 1.1rem; }
+
+p {
+  margin-top: 0;
+  margin-bottom: 0.75em;
+}
+
+/* ===== LINKS ===== */
 a:link {
   color: var(--link);
 }
@@ -35,32 +169,14 @@ a:visited {
 }
 
 a:hover {
-  color: var(--link);
+  color: var(--link-active);
 }
 
 a:active {
   color: var(--link-active);
 }
 
-body {
-  margin: 0;
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  line-height: 1.5;
-}
-
-main {
-  max-width: 40rem;
-  margin: 0 auto;
-  padding: 4rem 1.5rem;
-  /* A long tool name or reference wraps instead of widening the page. */
-  overflow-wrap: anywhere;
-}
-
-header {
-  padding: 0.5rem 1.5rem;
-  overflow-wrap: anywhere;
-}
-
+/* ===== MEDIA ===== */
 img,
 svg,
 video {
@@ -68,6 +184,7 @@ video {
   height: auto;
 }
 
+/* ===== FORM CONTROLS ===== */
 input,
 select,
 textarea {
@@ -76,17 +193,38 @@ textarea {
   font: inherit;
 }
 
+/* ===== BUTTONS ===== */
 button {
   font: inherit;
   min-height: 2.5rem;
-  padding: 0.25rem 0.75rem;
+  padding: 0.375rem 0.875rem;
+  cursor: pointer;
+  border-radius: var(--radius-card);
+  border: 1px solid transparent;
+  background: none;
+  color: inherit;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
+/* ===== FOCUS RING ===== */
 :focus-visible {
   outline: 3px solid currentColor;
   outline-offset: 2px;
 }
 
+/*
+ * On a filled accent button currentColor is the button's own text colour, which is
+ * close to the surface around it. These rings use the ink colour instead, drawn in
+ * the 2px gap over the surface: 14.74:1 on white and 13.79:1 on the linen canvas in
+ * the light scheme, 12.81:1 on the dark surface and 14.51:1 on the dark canvas.
+ */
+.btn-primary:focus-visible,
+.btn-request:focus-visible,
+.sign-in-cta:focus-visible {
+  outline-color: var(--color-ink);
+}
+
+/* ===== SKIP LINK ===== */
 /*
  * The skip link is the first focusable element on a page. It sits off screen until it
  * has keyboard focus, then shows on top of the page in the system colours, so it keeps
@@ -106,18 +244,720 @@ button {
   background: Canvas;
   color: CanvasText;
   border: 2px solid CanvasText;
+  border-radius: 0.25rem;
+  text-decoration: none;
+  font-weight: 600;
 }
 
+/* ===== LAYOUT: MAIN ===== */
+main {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 3rem 1.5rem;
+  /* A long tool name or reference wraps instead of widening the page. */
+  overflow-wrap: anywhere;
+}
+
+/* Signed-in pages (preceded by the sticky header) get more horizontal space */
+header + main {
+  max-width: 56rem;
+  padding: 2rem 1.5rem 4rem;
+}
+
+/* ===== LAYOUT: HEADER / TOP BAR ===== */
+/*
+ * The header grows with its content: below 56rem the primary navigation takes its
+ * own row under the brand and the account menu, and wraps onto more rows when it
+ * needs to. Every link stays visible at every width. The header is sticky only from
+ * 56rem up, where it is short; on narrower screens it scrolls away with the page so
+ * it never covers a large part of a small viewport.
+ */
+header {
+  padding: 0;
+  overflow-wrap: anywhere;
+  position: static;
+  background-color: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+}
+
+@media (min-width: 56rem) {
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 100;
+  }
+}
+
+.topbar-inner {
+  max-width: 56rem;
+  margin: 0 auto;
+  padding: 0.5rem 1.5rem;
+  min-height: 3.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 1rem;
+  row-gap: 0.25rem;
+}
+
+.topbar-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 1.1rem;
+  font-weight: 700;
+  text-decoration: none;
+  flex-shrink: 0;
+  letter-spacing: -0.01em;
+}
+
+/* Two classes beat a:link and a:visited (one class and one element). */
+.topbar-brand:link,
+.topbar-brand:visited {
+  color: var(--color-ink);
+}
+
+.topbar-brand:hover,
+.topbar-brand:active {
+  color: var(--color-accent);
+}
+
+.topbar-brand:focus-visible {
+  outline-color: var(--color-accent);
+  border-radius: 0.25rem;
+}
+
+.topbar-nav {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+@media (max-width: 55.99rem) {
+  .topbar-nav {
+    order: 3;
+    flex-basis: 100%;
+    /* Lines the link text up with the brand above it. */
+    margin-left: -0.6rem;
+  }
+}
+
+.topbar-nav a {
+  padding: 0.3rem 0.6rem;
+  border-radius: 0.375rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--color-ink-muted);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.topbar-nav a:hover {
+  background-color: var(--color-surface-raised);
+  color: var(--color-ink);
+}
+
+.topbar-nav a:focus-visible {
+  outline-color: var(--color-accent);
+}
+
+.topbar-actions {
+  margin-left: auto;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+}
+
+/* ===== PUBLIC HOME: HERO ===== */
+.hero {
+  text-align: center;
+  padding: 2.5rem 0 1.5rem;
+}
+
+.hero-brand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-bottom: 0.25rem;
+}
+
+.hero-brand h1 {
+  margin-bottom: 0;
+  font-size: clamp(2rem, 6vw, 3rem);
+  color: var(--color-ink);
+}
+
+.hero-tagline {
+  font-size: 1.1rem;
+  color: var(--color-ink-muted);
+  margin-bottom: 1.75rem;
+  line-height: 1.5;
+}
+
+.hero-cta {
+  margin-bottom: 2.5rem;
+}
+
+/* Sign-in CTA link styled as a prominent button */
+.sign-in-cta {
+  display: inline-block;
+  background-color: var(--color-accent);
+  color: var(--color-accent-fg);
+  padding: 0.7rem 1.5rem;
+  border-radius: var(--radius-card);
+  font-size: 1rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background-color 0.15s ease, transform 0.1s ease;
+  letter-spacing: 0.01em;
+}
+
+/* Two classes beat a:link, a:visited, a:hover and a:active (one class and one element). */
+.sign-in-cta:link,
+.sign-in-cta:visited,
+.sign-in-cta:hover,
+.sign-in-cta:active {
+  color: var(--color-accent-fg);
+}
+
+.sign-in-cta:hover {
+  background-color: var(--color-accent-hover);
+  transform: translateY(-1px);
+}
+
+.sign-in-cta:focus-visible {
+  outline-offset: 3px;
+}
+
+/* ===== TOOL GRID: PUBLIC & BROWSE ===== */
+.tools-grid {
+  list-style: none;
+  margin: 1.25rem 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  gap: 1rem;
+}
+
+.tool-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.tool-card-name {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--color-ink);
+  margin: 0;
+  line-height: 1.3;
+}
+
+.tool-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  align-items: center;
+}
+
+.tool-card-desc {
+  font-size: 0.875rem;
+  color: var(--color-ink-muted);
+  margin: 0;
+  line-height: 1.5;
+}
+
+.tool-card-action {
+  margin-top: auto;
+  padding-top: 0.5rem;
+}
+
+/* ===== BADGES ===== */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2em 0.6em;
+  border-radius: 1rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  letter-spacing: 0.02em;
+}
+
+.badge-available {
+  background-color: var(--badge-available-bg);
+  color: var(--badge-available-text);
+}
+
+.badge-unavailable {
+  background-color: var(--badge-declined-bg);
+  color: var(--badge-declined-text);
+}
+
+.badge-pending {
+  background-color: var(--badge-pending-bg);
+  color: var(--badge-pending-text);
+}
+
+.badge-approved {
+  background-color: var(--badge-approved-bg);
+  color: var(--badge-approved-text);
+}
+
+.badge-declined {
+  background-color: var(--badge-declined-bg);
+  color: var(--badge-declined-text);
+}
+
+.badge-returned {
+  background-color: var(--badge-returned-bg);
+  color: var(--badge-returned-text);
+}
+
+.badge-trusted {
+  background-color: var(--badge-trusted-bg);
+  color: var(--badge-trusted-text);
+}
+
+.badge-category {
+  background-color: var(--badge-category-bg);
+  color: var(--badge-category-text);
+}
+
+.badge-condition {
+  background-color: var(--badge-condition-bg);
+  color: var(--badge-condition-text);
+}
+
+/* ===== BUTTON VARIANTS ===== */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  padding: 0.4rem 0.875rem;
+  border-radius: var(--radius-card);
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  min-height: 2.25rem;
+  text-decoration: none;
+}
+
+.btn:disabled,
+.btn[disabled] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background-color: var(--color-accent);
+  color: var(--color-accent-fg);
+  border-color: var(--color-accent);
+}
+
+.btn-primary:hover:not(:disabled) {
+  background-color: var(--color-accent-hover);
+  border-color: var(--color-accent-hover);
+}
+
+.btn-secondary {
+  background-color: transparent;
+  color: var(--color-ink);
+  border-color: var(--color-control-border);
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background-color: var(--color-surface-raised);
+  border-color: var(--color-ink-muted);
+}
+
+.btn-danger {
+  background-color: transparent;
+  color: var(--color-destructive);
+  border-color: var(--color-destructive);
+}
+
+.btn-danger:hover:not(:disabled) {
+  background-color: var(--badge-overdue-bg);
+}
+
+/*
+ * Request-to-borrow link styled as a primary button. The text colour is set for
+ * every link state with two classes, which beats a:link, a:visited, a:hover and
+ * a:active (one class and one element): white on #A3501F 5.64:1 and on #8F3E10
+ * 7.33:1 in the light scheme; #1A1915 on #D97B45 5.75:1 and on #E8894E 6.80:1 in
+ * the dark scheme.
+ */
+.btn-request {
+  display: inline-block;
+  background-color: var(--color-accent);
+  color: var(--color-accent-fg);
+  padding: 0.4rem 0.875rem;
+  border-radius: var(--radius-card);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background-color 0.15s ease;
+}
+
+.btn-request:link,
+.btn-request:visited,
+.btn-request:hover,
+.btn-request:active {
+  color: var(--color-accent-fg);
+}
+
+.btn-request:hover,
+.btn-request:active {
+  background-color: var(--color-accent-hover);
+}
+
+/* ===== FILTER BAR ===== */
+.filter-bar {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  padding: 0.75rem 1rem;
+  margin-bottom: 1.25rem;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.filter-bar label {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--color-ink);
+  margin-right: 0.25rem;
+}
+
+.filter-bar select {
+  padding: 0.3rem 0.6rem;
+  border: 1px solid var(--color-control-border);
+  border-radius: 0.375rem;
+  background-color: var(--color-surface);
+  color: var(--color-ink);
+  font-size: 0.875rem;
+}
+
+.filter-bar select:focus-visible {
+  outline-color: var(--color-accent);
+}
+
+.filter-count {
+  font-size: 0.8125rem;
+  color: var(--color-ink-muted);
+}
+
+/* ===== FORM CARDS ===== */
+.form-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+  padding: 1.5rem;
+  margin-bottom: 1.5rem;
+}
+
+.form-card h2 {
+  margin-bottom: 1rem;
+  font-size: 1.1rem;
+}
+
+.form-row {
+  margin-bottom: 1rem;
+}
+
+.form-row label {
+  display: block;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--color-ink);
+  margin-bottom: 0.3rem;
+}
+
+.form-row input[type="text"],
+.form-row input[type="date"],
+.form-row select,
+.form-row textarea {
+  width: 100%;
+  padding: 0.4rem 0.625rem;
+  border: 1px solid var(--color-control-border);
+  border-radius: 0.375rem;
+  background-color: var(--color-surface);
+  color: var(--color-ink);
+  font-size: 0.9375rem;
+  transition: border-color 0.12s ease;
+}
+
+.form-row input:focus-visible,
+.form-row select:focus-visible,
+.form-row textarea:focus-visible {
+  outline-color: var(--color-accent);
+  border-color: var(--color-accent);
+}
+
+.form-date-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+}
+
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.625rem;
+  margin-top: 1.25rem;
+}
+
+/* ===== REQUEST / LISTING CARDS ===== */
+.request-card,
+.listing-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+  padding: 1rem 1.125rem;
+  margin-bottom: 0;
+}
+
+.card-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.card-heading {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--color-ink);
+  margin: 0 0 0.375rem;
+  line-height: 1.3;
+}
+
+.card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  align-items: center;
+  margin-bottom: 0.5rem;
+  font-size: 0.875rem;
+  color: var(--color-ink-muted);
+}
+
+.card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.card-lock-note {
+  font-size: 0.8125rem;
+  color: var(--color-ink-muted);
+  margin: 0.5rem 0 0;
+  font-style: italic;
+}
+
+/* ===== CONFIRM REMOVAL GROUP ===== */
+.confirm-group {
+  background: var(--badge-overdue-bg);
+  border: 1px solid var(--color-destructive);
+  border-radius: var(--radius-card);
+  padding: 0.875rem;
+  margin-top: 0.75rem;
+}
+
+.confirm-group p {
+  margin-bottom: 0.5rem;
+  font-size: 0.875rem;
+  color: var(--color-destructive);
+}
+
+/* ===== DASHBOARD QUICK ACTIONS ===== */
+.dashboard-intro {
+  margin-bottom: 1.5rem;
+  color: var(--color-ink-muted);
+}
+
+.dashboard-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+  gap: 1rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.quick-action-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+  padding: 1.25rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.quick-action-card h2 {
+  font-size: 0.95rem;
+  margin-bottom: 0;
+  font-family: Georgia, 'Times New Roman', serif;
+}
+
+.quick-action-card p {
+  font-size: 0.8125rem;
+  color: var(--color-ink-muted);
+  margin-bottom: 0;
+  line-height: 1.4;
+}
+
+.quick-action-card a {
+  font-weight: 600;
+  color: var(--color-accent);
+  text-decoration: none;
+}
+
+.quick-action-card a:hover {
+  color: var(--color-accent-hover);
+  text-decoration: underline;
+}
+
+/* ===== ADMIN SECTIONS ===== */
+.admin-section {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+  padding: 1.25rem 1.25rem 1.5rem;
+  margin-bottom: 1.5rem;
+}
+
+.admin-section > h2 {
+  margin-bottom: 1rem;
+  font-size: 1.1rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.admin-section ul[aria-labelledby] {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+/* ===== SIGN-IN PAGE ===== */
+.auth-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 2rem;
+}
+
+.auth-center h1 {
+  margin-bottom: 1.5rem;
+}
+
+/* ===== OVERDUE WARNING ===== */
+.overdue-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--badge-overdue-text);
+  background: var(--badge-overdue-bg);
+  padding: 0.2em 0.5em;
+  border-radius: 0.375rem;
+  margin-top: 0.25rem;
+}
+
+/* ===== INLINE NOTICE (help text in forms) ===== */
+.form-help {
+  font-size: 0.8125rem;
+  color: var(--color-ink-muted);
+  line-height: 1.5;
+  margin-bottom: 1rem;
+}
+
+/* ===== TOOL DETAIL IN REQUEST FORM ===== */
+.tool-preview {
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  padding: 0.875rem 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.tool-preview strong {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 1rem;
+  display: block;
+  margin-bottom: 0.25rem;
+}
+
+/* ===== RESPONSIVE ===== */
 @media (max-width: 30rem) {
   main {
-    padding: 2rem 1rem;
+    padding: 1.5rem 1rem 2.5rem;
   }
 
-  header {
-    padding: 0.5rem 1rem;
+  header + main {
+    padding: 1.5rem 1rem 2.5rem;
+  }
+
+  .topbar-inner {
+    padding: 0.5rem 0.875rem;
+    column-gap: 0.5rem;
+  }
+
+  .form-date-row {
+    grid-template-columns: 1fr;
+  }
+
+  .dashboard-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .tools-grid {
+    grid-template-columns: 1fr;
   }
 }
 
+@media (min-width: 30rem) and (max-width: 45rem) {
+  .topbar-nav a {
+    font-size: 0.8125rem;
+    padding: 0.25rem 0.4rem;
+  }
+}
+
+/* ===== REDUCED MOTION ===== */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

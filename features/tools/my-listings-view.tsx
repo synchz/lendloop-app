@@ -87,40 +87,46 @@ function Ready(props: MyListingsViewProps & { listings: readonly MyListingRow[] 
   const { listings, actions, editingId, busy, formError, listError } = props;
   return (
     <>
-      <h2 id="add-tool-heading">Add a tool</h2>
-      <ListingForm
-        idPrefix="new-listing"
-        mode="create"
-        initial={EMPTY_LISTING}
-        busy={busy}
-        error={editingId === null ? formError : null}
-        onSubmit={actions.create}
-      />
+      <div className="form-card">
+        <h2 id="add-tool-heading">Add a tool</h2>
+        <ListingForm
+          idPrefix="new-listing"
+          mode="create"
+          initial={EMPTY_LISTING}
+          busy={busy}
+          error={editingId === null ? formError : null}
+          onSubmit={actions.create}
+        />
+      </div>
       <h2 id="your-listings-heading">Your listings</h2>
       {listError === null ? null : <p role="alert">{listError}</p>}
       {listings.length === 0 ? (
         <p role="status">You have no listings yet. Add a tool above to share it.</p>
       ) : (
-        <ul aria-labelledby="your-listings-heading">
+        <ul className="card-list" aria-labelledby="your-listings-heading">
           {listings.map((listing) => (
             <li key={listing.id}>
               {editingId === listing.id ? (
-                <ListingForm
-                  idPrefix={`edit-${listing.id}`}
-                  mode="edit"
-                  initial={{
-                    name: listing.name,
-                    category: listing.category,
-                    condition: listing.condition,
-                    description: listing.description,
-                  }}
-                  busy={busy}
-                  error={formError}
-                  onSubmit={(values) => actions.save(listing.id, values)}
-                  onCancel={actions.cancelEdit}
-                />
+                <div className="form-card">
+                  <ListingForm
+                    idPrefix={`edit-${listing.id}`}
+                    mode="edit"
+                    initial={{
+                      name: listing.name,
+                      category: listing.category,
+                      condition: listing.condition,
+                      description: listing.description,
+                    }}
+                    busy={busy}
+                    error={formError}
+                    onSubmit={(values) => actions.save(listing.id, values)}
+                    onCancel={actions.cancelEdit}
+                  />
+                </div>
               ) : (
-                <Row {...props} listing={listing} />
+                <div className="listing-card">
+                  <Row {...props} listing={listing} />
+                </div>
               )}
             </li>
           ))}
@@ -135,48 +141,53 @@ function Row({ listing, actions, confirmRemoveId, busy }: MyListingsViewProps & 
   const blocked = listing.locked || busy;
   return (
     <>
-      <strong>{listing.name}</strong>
-      <br />
-      <span>{`Category: ${labelFor(listing.category)}`}</span>
-      {" · "}
-      <span>{`Condition: ${labelFor(listing.condition)}`}</span>
-      {" · "}
-      <span>{listing.available ? "Available today" : "Not available today"}</span>
+      <strong className="card-heading">{listing.name}</strong>
+      <div className="card-meta">
+        <span className="badge badge-category">{`Category: ${labelFor(listing.category)}`}</span>
+        <span className="badge badge-condition">{`Condition: ${labelFor(listing.condition)}`}</span>
+        <span className={`badge ${listing.available ? "badge-available" : "badge-unavailable"}`}>
+          {listing.available ? "Available today" : "Not available today"}
+        </span>
+      </div>
       {listing.description === "" ? null : (
         <p style={{ whiteSpace: "pre-line" }}>{listing.description}</p>
       )}
       {listing.locked ? (
-        <p id={lockNoteId}>
+        <p id={lockNoteId} className="card-lock-note">
           This listing has pending or approved requests, so it can&apos;t be edited or removed
           yet.
         </p>
       ) : null}
       {confirmRemoveId === listing.id ? (
-        <div role="group" aria-label={`Confirm removal of ${listing.name}`}>
+        <div className="confirm-group" role="group" aria-label={`Confirm removal of ${listing.name}`}>
           <p>
             Remove &ldquo;{listing.name}&rdquo;? It will no longer be listed. Past requests are
             kept.
           </p>
-          <button type="button" onClick={() => void actions.confirmRemove(listing.id)} disabled={busy}>
-            Confirm remove
-          </button>{" "}
-          <button type="button" onClick={actions.cancelRemove} disabled={busy}>
-            Cancel
-          </button>
+          <div className="form-actions">
+            <button type="button" className="btn btn-danger" onClick={() => void actions.confirmRemove(listing.id)} disabled={busy}>
+              Confirm remove
+            </button>
+            <button type="button" className="btn btn-secondary" onClick={actions.cancelRemove} disabled={busy}>
+              Cancel
+            </button>
+          </div>
         </div>
       ) : (
-        <p>
+        <div className="card-actions">
           <button
             type="button"
+            className="btn btn-secondary"
             aria-label={`Edit ${listing.name}`}
             aria-describedby={listing.locked ? lockNoteId : undefined}
             disabled={blocked}
             onClick={() => actions.startEdit(listing.id)}
           >
             Edit
-          </button>{" "}
+          </button>
           <button
             type="button"
+            className="btn btn-danger"
             aria-label={`Remove ${listing.name}`}
             aria-describedby={listing.locked ? lockNoteId : undefined}
             disabled={blocked}
@@ -184,7 +195,7 @@ function Row({ listing, actions, confirmRemoveId, busy }: MyListingsViewProps & 
           >
             Remove
           </button>
-        </p>
+        </div>
       )}
     </>
   );

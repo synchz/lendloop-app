@@ -97,11 +97,10 @@ function Ready({
 
   return (
     <>
-      <p>
+      <div className="tool-preview">
         <strong>{tool.name}</strong>
-        <br />
-        <span>{`Category: ${labelFor(tool.category)}`}</span>
-      </p>
+        <span className="badge badge-category">{`Category: ${labelFor(tool.category)}`}</span>
+      </div>
       <p role="status">
         {sent ? (
           <>
@@ -111,49 +110,51 @@ function Ready({
           ""
         )}
       </p>
-      <form onSubmit={handleSubmit} aria-label="Request to borrow">
-        {error === null ? null : (
-          <p id="request-error" role="alert">
-            {error}
+      <div className="form-card">
+        <form onSubmit={handleSubmit} aria-label="Request to borrow">
+          {error === null ? null : (
+            <p id="request-error" role="alert">
+              {error}
+            </p>
+          )}
+          <p id="request-help" className="form-help">
+            Dates are UTC calendar dates and include both the first and the last day. A loan can last up
+            to 14 days and must start within 90 days. Sending a request does not reserve the tool: the
+            owner decides, and approval is checked again at that time.
           </p>
-        )}
-        <p id="request-help">
-          Dates are UTC calendar dates and include both the first and the last day. A loan can last up
-          to 14 days and must start within 90 days. Sending a request does not reserve the tool: the
-          owner decides, and approval is checked again at that time.
-        </p>
-        <p>
-          <label htmlFor="request-start">Start date</label>
-          <br />
-          <input
-            id="request-start"
-            name="startDate"
-            type="date"
-            required
-            value={values.startDate}
-            onChange={(event) => set("startDate", event.target.value)}
-            aria-describedby={describedBy}
-          />
-        </p>
-        <p>
-          <label htmlFor="request-end">End date</label>
-          <br />
-          <input
-            id="request-end"
-            name="endDate"
-            type="date"
-            required
-            value={values.endDate}
-            onChange={(event) => set("endDate", event.target.value)}
-            aria-describedby={describedBy}
-          />
-        </p>
-        <p>
-          <button type="submit" disabled={busy}>
-            Send request
-          </button>
-        </p>
-      </form>
+          <div className="form-date-row">
+            <div className="form-row">
+              <label htmlFor="request-start">Start date</label>
+              <input
+                id="request-start"
+                name="startDate"
+                type="date"
+                required
+                value={values.startDate}
+                onChange={(event) => set("startDate", event.target.value)}
+                aria-describedby={describedBy}
+              />
+            </div>
+            <div className="form-row">
+              <label htmlFor="request-end">End date</label>
+              <input
+                id="request-end"
+                name="endDate"
+                type="date"
+                required
+                value={values.endDate}
+                onChange={(event) => set("endDate", event.target.value)}
+                aria-describedby={describedBy}
+              />
+            </div>
+          </div>
+          <div className="form-actions">
+            <button type="submit" className="btn btn-primary" disabled={busy}>
+              Send request
+            </button>
+          </div>
+        </form>
+      </div>
     </>
   );
 }

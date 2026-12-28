@@ -11,13 +11,35 @@ export function AppShell({ children }: { children: ReactNode }) {
     <>
       <SkipLink />
       <header>
-        <p>{PRODUCT_NAME}</p>
-        <nav aria-label="Primary">
-          <a href="/dashboard">Dashboard</a> <a href="/tools">Browse tools</a>{" "}
-          <a href="/my-listings">My listings</a> <a href="/my-requests">My requests</a>{" "}
-          <a href="/incoming-requests">Incoming requests</a> <AdminNavLink />
-        </nav>
-        <UserButton />
+        <div className="topbar-inner">
+          <a href="/dashboard" className="topbar-brand">
+            <svg
+              aria-hidden="true"
+              width="22"
+              height="22"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
+            </svg>
+            <span>{PRODUCT_NAME}</span>
+          </a>
+          <nav aria-label="Primary" className="topbar-nav">
+            <a href="/dashboard">Dashboard</a>
+            <a href="/tools">Browse tools</a>
+            <a href="/my-listings">My listings</a>
+            <a href="/my-requests">My requests</a>
+            <a href="/incoming-requests">Incoming requests</a>
+            <AdminNavLink />
+          </nav>
+          <div className="topbar-actions">
+            <UserButton />
+          </div>
+        </div>
       </header>
       <main id={MAIN_CONTENT_ID}>{children}</main>
     </>
