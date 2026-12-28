@@ -11,7 +11,11 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    include: ["tests/unit/**/*.test.ts", "tests/identity/**/*.test.ts"],
+    include: [
+      "tests/unit/**/*.test.ts",
+      "tests/identity/**/*.test.ts",
+      "tests/domain/**/*.test.ts",
+    ],
     server: {
       deps: {
         // convex-test must be processed by Vitest to run Convex functions.

@@ -11,7 +11,7 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test:unit": "vitest run",
-    "test:convex": "vitest run tests/identity",
+    "test:convex": "vitest run tests/identity tests/domain",
     "build": "next build"
   },
   "dependencies": {

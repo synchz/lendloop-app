@@ -57,7 +57,9 @@ describe("roleForSubject (REQ-010)", () => {
 
 describe("error codes", () => {
   it("exposes stable codes with no message or stack", () => {
-    expect(ERROR_CODES).toEqual({
+    // The identity codes are unchanged; the full frozen set is checked in
+    // tests/domain/errors.test.ts.
+    expect(ERROR_CODES).toMatchObject({
       UNAUTHENTICATED: "UNAUTHENTICATED",
       FORBIDDEN: "FORBIDDEN",
       USER_NOT_FOUND: "USER_NOT_FOUND",
