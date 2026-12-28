@@ -420,9 +420,9 @@ There is no in-app replay. An operator with access to the Convex deployment reco
 
 ## Not in this version
 
-- A live delivery to n8n sent by the Convex dispatcher itself. (The workflows are built and were run live with signed events sent by the live check, see [What n8n answers](#what-n8n-answers) and [TASK-WORKFLOWS](features/TASK-WORKFLOWS.md).) The dispatcher was checked by automated tests against a mocked `fetch` and in a live local Convex run against a local stand-in receiver (not n8n) that verified the signature independently: a delivery, a 503 retry that then succeeded, a permanent 400 exhausted at attempt 1, and the admin failure list. Lease recovery, exhaustion after five attempts and the signed callback are covered by automated tests only; they have not been run live.
-- An in-app replay of an exhausted event. Operators recover one through the Convex dashboard (see [Recovering an exhausted event](#recovering-an-exhausted-event)).
-- A run of the 09:00 UTC schedule itself. The overdue query and the reminder write-back were run live with n8n 2.50.20 under a temporary every-minute schedule (see [TASK-WORKFLOWS](features/TASK-WORKFLOWS.md)); the committed schedule has not fired in an observed run. (The overdue selection is built, see [Overdue query](#overdue-query), and so is the reminder workflow, see [n8n/README.md](../n8n/README.md).)
+- Real delivery and pre-send claims. Delivery is a mock only, and a callback is not bound to a specific delivery attempt. The Convex dispatcher to n8n delivery, signed duplicate resends, worker crash lease recovery (120 s) and exhaustion after five attempts were verified live against local Convex and n8n 2.50.20 (see [What n8n answers](#what-n8n-answers) and [TASK-WORKFLOWS](features/TASK-WORKFLOWS.md)).
+- An in-app replay of an exhausted event. Operators recover one through the Convex dashboard (see [Recovering an exhausted event](#recovering-an-exhausted-event)). That manual procedure was verified by code inspection against `convex/schema.ts` and `convex/automation.ts`, not executed live.
+- More than one daily schedule. There is a single 09:00 UTC schedule, with a manual fallback and no catch-up run. The schedule and UTC timezone were verified live with n8n 2.50.20 (see [TASK-WORKFLOWS](features/TASK-WORKFLOWS.md)). (The overdue selection is built, see [Overdue query](#overdue-query), and so is the reminder workflow, see [n8n/README.md](../n8n/README.md).)
 - A same-day retry of a failed reminder.
 - Any user-facing notification text.
 

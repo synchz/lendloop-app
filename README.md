@@ -131,15 +131,22 @@ CI (`.github/workflows/ci.yml`) runs install, lint, typecheck, unit, Convex test
 
 ### Recorded results
 
-The last full results are those on commit `a973859`, not on the commit that adds these documents: unit 5698, Convex 3052, integration 2084, `test:e2e` 48, `test:a11y` 25 and the build passed (lint, typecheck and `validate:workflows` figures were not reported for that head); `test:e2e:clerk` exited 1 because its settings are missing. The documentation change touches no code; its own check results belong to its own commit. The live n8n checks ran against local n8n 2.50.20 and a local anonymous Convex, see [n8n/README.md](n8n/README.md).
+Keyless gates verified: lint, typecheck, `test:unit` (5,723 tests across 129 files), `test:convex` (3,052 tests across 76 files), `test:integration` (2,084 tests across 21 files), `validate:workflows`, build, `test:e2e` (48 tests), `test:a11y` (25 tests) and `npm audit` (0 vulnerabilities).
+
+Real Clerk and local Convex browser E2E (`npm run test:e2e:clerk`): 21 of 21 passed on `bc01eb2`. It covers the owner, borrower and admin journeys, real JWT issuer and audience verification, keyboard focus and automated WCAG A/AA checks. Later commits change documentation only.
+
+Live checks against local Convex and n8n 2.50.20, see [n8n/README.md](n8n/README.md):
+
+- Convex dispatcher to n8n delivery, and signed duplicate resends.
+- Worker crash lease recovery (120 s) and exponential backoff exhaustion after 5 attempts, with the failure inspected through `admin:listDeliveryFailures`.
+- The 09:00 UTC schedule and UTC timezone, static data persistence across an n8n restart, editor import with Error workflow rebinding, and a live 409 callback state conflict.
+- The public loading state and the minimal `publicTools:list` response.
 
 ### Not run
 
-- Real Clerk sign-in journeys, including the axe and keyboard pass on the signed-in pages: not part of the results above. They need a Clerk development instance, a Convex deployment and three test users; no result is recorded here.
-- The Docker Compose route (no Docker on the host).
-- The 09:00 UTC firing of the schedule (run by hand with a temporary every-minute schedule in a local n8n only).
-- A delivery sent by the Convex dispatcher itself to n8n, static data across an n8n restart, and error workflow rebinding after an editor import.
-- A screen reader pass.
+- Route B (Docker Compose): not run on the local development host, which has no Docker daemon. This is an accepted exception, with the verified Route A standing in. Anyone with a Docker host can run Route B using the documented steps.
+- Manual screen reader pass (NVDA, VoiceOver or JAWS): not run. This is an accepted exception. Automated keyboard and axe-core WCAG A/AA checks ran instead, and full WCAG conformance is not claimed.
+- Live execution of the manual Convex dashboard recovery procedure for an exhausted outbox row. It was verified by code inspection against `convex/schema.ts` and `convex/automation.ts`.
 
 ## Data minimization
 

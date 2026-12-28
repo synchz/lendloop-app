@@ -144,15 +144,15 @@ Changed on purpose (existing tests that described the behaviour this task replac
 
 Results: lint, typecheck, unit, Convex, integration and build passed on the reviewed commit (c1533ee) and again on later heads. The review fixes in this note (HTTPS rule, minimum secret length, exhausted ordering and the new tests) are covered by the later runs; the most recent full results, on `a973859`, are in [TASK-QUALITY](TASK-QUALITY.md).
 
-Live local run: on local Convex, against a local stand-in receiver that verified signatures independently (not n8n), these were checked: a delivery, a 503 retry that then succeeded, a permanent 400 exhausted at attempt 1, and the admin failure list. **Covered by automated tests only, not run live:** lease recovery after a worker crash, exhaustion after five attempts and the signed callback.
+Live local run: on local Convex, against a local stand-in receiver that verified signatures independently, these were checked: a delivery, a 503 retry that then succeeded, a permanent 400 exhausted at attempt 1, and the admin failure list. A later live run against local Convex and n8n 2.50.20 also verified delivery from the dispatcher to n8n, signed duplicate resends, lease recovery after a worker crash (120 s) and exhaustion after five attempts with exponential backoff, inspected through `admin:listDeliveryFailures`.
 
 Not run:
 
 - `npm run validate:workflows` and `npm run test:e2e`: not scripts when this note was written, there were no workflows. Recorded then as not run, not passed. Both scripts exist now (TASK-WORKFLOWS and TASK-QUALITY).
-- **Deferred, live, partly done since:** the live check against n8n 2.50.20 on `729fe66` passed 9 of 9, and n8n de-duplicated the repeat of an event (answered `duplicate`). **Still not run:** a delivery sent by this dispatcher itself to a running n8n, and de-duplication across an n8n restart.
+- **Done since (live):** the live check against n8n 2.50.20 on `729fe66` passed 9 of 9, and n8n de-duplicated the repeat of an event (answered `duplicate`). A delivery sent by this dispatcher itself to a running n8n, and static data persistence across an n8n restart, were verified later on local Convex and n8n 2.50.20.
 - **Error workflow, done since (live):** the n8n error workflow ran on a real failure and Convex stored its report (permanent `WRITEBACK_REJECTED` with the event id).
-- **Deferred, partly done since:** the signed callback was exercised live by n8n on `729fe66` (a check with an outbox row that exists: the run succeeded). **Still not run live:** retry exhaustion after five attempts and lease recovery.
-- **Deferred:** in-app replay of exhausted events, which needs an owner decision. The Convex dashboard recovery procedure has not been run live.
+- **Done since (live):** the signed callback was exercised live by n8n on `729fe66` (a check with an outbox row that exists: the run succeeded). Retry exhaustion after five attempts and lease recovery were verified live on local Convex and n8n 2.50.20.
+- **Deferred:** in-app replay of exhausted events, which needs an owner decision. The Convex dashboard recovery procedure was verified by code inspection against `convex/schema.ts` and `convex/automation.ts`, and has not been run live.
 
 ## Follow-ups
 

@@ -131,7 +131,7 @@ The daily overdue workflow ran in local n8n 2.50.20 against the local Convex, wi
 
 Not observed: the 09:00 UTC firing itself. The committed schedule is checked in the tests and by the validator only.
 
-Still not run: static data across an n8n restart (manual checks 7 and 8), a delivery sent by the Convex dispatcher itself (the live check signs its own events), and the rebinding of the error workflow link after an import through the editor.
+Verified locally against n8n 2.50.20: a delivery sent by the Convex dispatcher itself, static data persistence across an n8n restart, and the rebinding of the error workflow link after an import through the editor. The Docker Compose route (Route B) was not run.
 
 Two changes were made to the overdue workflow after the review of `729fe66`, and they have not been run live: an item whose stored record is `final` is now counted as failed (not as a duplicate), and only a 409 with the code `CALLBACK_STATE_CONFLICT` is a benign conflict on a reminder write-back; any other 409 is counted as failed.
 
