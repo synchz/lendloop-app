@@ -122,9 +122,14 @@ http.route({
     // read here, after the signature check, and passed on: a Convex query must not
     // read the clock (its result may be cached), and the selection reserves loans,
     // so it is a mutation. The date, the overdue status and the selection are the
-    // server's.
+    // server's. The event id is the body's (verification made it equal to the header)
+    // and the hash is that of the canonical body: with them the mutation answers a
+    // repeat of this query with the same page and refuses the same event id with
+    // another body.
     const result = await ctx.runMutation(reserveOverdueRef, {
       limit: query.value.limit,
+      eventId: query.value.eventId,
+      canonicalPayloadHash: verified.canonicalPayloadHash,
       nowMs: Date.now(),
       ...(query.value.cursor === undefined ? {} : { cursor: query.value.cursor }),
     });

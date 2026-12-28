@@ -32,6 +32,8 @@ const query = automation.slice(automation.indexOf("export const reserveOverdue")
 // The helpers the selection uses to read candidates and the cursor position.
 const helpers = automation.slice(automation.indexOf("async function resolveCursor"), automation.indexOf("export const reserveOverdue"));
 const applyReminder = automation.slice(automation.indexOf("async function applyReminder"), automation.indexOf("const LEASE_CLEARED"));
+// The query receipt: its one insert helper and the replay, which sit before the cursor helpers.
+const receiptCode = automation.slice(automation.indexOf("async function insertQueryReceipt"), automation.indexOf("async function resolveCursor"));
 
 describe("convex/domain/overdue.ts", () => {
   it("is pure: only sibling imports, no environment, clock, randomness, network or logging", () => {
@@ -42,22 +44,65 @@ describe("convex/domain/overdue.ts", () => {
 });
 
 describe("the overdue selection in convex/automation.ts", () => {
-  it("is an internal mutation that takes the page size, the cursor and the passed server time only", () => {
+  it("is an internal mutation that takes the page size, the cursor, the passed server time, and the verified event id and body hash only", () => {
     expect(automation).toMatch(/export const reserveOverdue = internalMutationGeneric\(\{\s*args: reserveOverdueArgs,/);
     // No query function is left in the module: the selection writes, so it cannot be one.
     expect(automation).not.toMatch(/internalQueryGeneric|queryGeneric/);
     const validators = readCode("../../convex/lib/validators.ts");
-    const args = validators.slice(validators.indexOf("export const reserveOverdueArgs"), validators.indexOf("export const reserveOverdueArgs") + 140);
-    expect(args).toMatch(/limit: v\.number\(\),\s*cursor: v\.optional\(v\.string\(\)\),\s*nowMs: v\.number\(\),\s*\}/);
+    const start = validators.indexOf("export const reserveOverdueArgs");
+    const args = validators.slice(start, validators.indexOf("};", start) + 2);
+    expect(args).toMatch(
+      /limit: v\.number\(\),\s*cursor: v\.optional\(v\.string\(\)\),\s*nowMs: v\.number\(\),\s*eventId: v\.string\(\),\s*canonicalPayloadHash: v\.string\(\),\s*\};/,
+    );
   });
 
-  it("writes only reminder rows: one insert helper, one patch of a reminder row, nothing else", () => {
+  it("writes only reminder rows and the query receipt: one insert helper for each, one patch of a reminder row, nothing else", () => {
     expect(query + helpers).not.toMatch(/db\.(replace|delete)\(|runMutation|scheduler/);
     expect([...query.matchAll(/insertReminder\(c,/g)]).toHaveLength(1);
+    expect([...query.matchAll(/insertQueryReceipt\(c,/g)]).toHaveLength(1);
     expect([...query.matchAll(/db\.patch\(/g)]).toHaveLength(1);
     expect(query).toMatch(/c\.db\.patch\(row\._id, \{ receivedAt: now, reservedUntil: reservationExpiry\(now\) \}\)/);
     expect(query + helpers).not.toMatch(/db\.insert\(/);
     expect(automation).toMatch(/async function insertReminder[\s\S]*?db\.insert\("overdueReminders", row\)/);
+    expect(automation).toMatch(/async function insertQueryReceipt[\s\S]*?db\.insert\("overdueQueryReceipts", row\)/);
+  });
+
+  it("checks the receipt for the event id before it reads the cursor or any loan, and answers a replay or a reuse without writing", () => {
+    expect(query).toMatch(/withIndex\("by_eventId", \(q\) => q\.eq\("eventId", args\.eventId\)\)/);
+    expect(query).toMatch(/decideReceipt\(receipt, args\.canonicalPayloadHash\)/);
+    expect(query).toMatch(/decision === "reused"\) return \{ ok: false, code: "IDEMPOTENCY_KEY_REUSED" \}/);
+    expect(query).toMatch(/decision === "replay" && receipt !== null\) return replayOverdue\(c, receipt\)/);
+    const lookup = query.indexOf("overdueQueryReceipts");
+    expect(lookup).toBeGreaterThan(-1);
+    expect(lookup).toBeLessThan(query.indexOf("readOverdueCursor("));
+    expect(lookup).toBeLessThan(query.indexOf("readOverdueCandidates("));
+    expect(lookup).toBeLessThan(query.indexOf("insertReminder(c,"));
+    expect(lookup).toBeLessThan(query.indexOf("db.patch("));
+  });
+
+  it("validates the event id and the hash it was given before it uses them, as a server error", () => {
+    expect(query).toMatch(/isSafeEventId\(args\.eventId\)\) return \{ ok: false, code: "INTERNAL_ERROR" \}/);
+    expect(query).toMatch(/isSha256Hex\(args\.canonicalPayloadHash\)\) return \{ ok: false, code: "INTERNAL_ERROR" \}/);
+    expect(query.indexOf("isSha256Hex(")).toBeLessThan(query.indexOf("overdueQueryReceipts"));
+    expect(query.indexOf("isSafeEventId(")).toBeLessThan(query.indexOf("overdueQueryReceipts"));
+  });
+
+  it("stores the receipt after the page is complete, in the same call, with the page that is returned", () => {
+    const store = query.indexOf("insertQueryReceipt(c,");
+    expect(store).toBeGreaterThan(query.indexOf("issueOverdueCursor("));
+    expect(store).toBeGreaterThan(query.indexOf("throw new Error("));
+    expect(query).toMatch(
+      /insertQueryReceipt\(c, \{\s*eventId: args\.eventId,\s*canonicalPayloadHash: args\.canonicalPayloadHash,\s*reminderDateUtc: today,\s*items,\s*nextCursor,\s*createdAt: now,\s*\}\)/,
+    );
+    expect(query).toMatch(/return \{ ok: true, page \}/);
+  });
+
+  it("answers a replay from the stored page only: it rechecks each loan, keeps the stored cursor and date, and writes nothing", () => {
+    const replay = receiptCode.slice(receiptCode.indexOf("async function replayOverdue"));
+    expect(replay).toMatch(/isOverdueLoan\(loan, receipt\.reminderDateUtc\)/);
+    expect(replay).toMatch(/nextCursor: receipt\.nextCursor/);
+    expect(replay).toMatch(/reminderDateUtc: receipt\.reminderDateUtc/);
+    expect(replay).not.toMatch(/db\.(insert|patch|replace|delete)\(|insertReminder|insertQueryReceipt|Date\.now|reservationExpiry/);
   });
 
   it("never reads the clock: the time is the passed argument, checked, and the date comes from it", () => {
@@ -145,12 +190,38 @@ describe("the reminder write-back keeps its rules", () => {
     expect(applyReminder).toMatch(/reminderKey: reminderKeyFor\(requestId, payload\.reminderDateUtc\)/);
   });
 
-  it("keeps the reservation in the reminder row: no extra table, and reminders, receipts and failures stay the only automation rows", () => {
+  it("keeps the reservation in the reminder row: no reservation table; reminders, receipts, query receipts and failures are the only automation rows", () => {
     expect(schema).not.toMatch(/reservations?\s*:\s*defineTable/i);
     expect([...automation.matchAll(/db\.insert\(\s*"([A-Za-z]+)"/g)].map((match) => match[1]).sort()).toEqual([
       "automationFailures",
       "automationReceipts",
+      "overdueQueryReceipts",
       "overdueReminders",
+    ]);
+  });
+
+  it("the query receipt table is keyed by event id and holds the hash, the date and the page, with no body or signature", () => {
+    const table = schema.slice(schema.indexOf("overdueQueryReceipts: defineTable"), schema.indexOf("automationFailures: defineTable"));
+    expect(table).toMatch(/eventId: v\.string\(\)/);
+    expect(table).toMatch(/canonicalPayloadHash: v\.string\(\)/);
+    expect(table).toMatch(/reminderDateUtc: v\.string\(\)/);
+    expect(table).toMatch(/items: v\.array\(overdueItemValidator\)/);
+    expect(table).toMatch(/nextCursor: v\.union\(v\.string\(\), v\.null\(\)\)/);
+    expect(table).toMatch(/createdAt: v\.number\(\)/);
+    expect(table).toMatch(/\.index\("by_eventId", \["eventId"\]\)/);
+    expect(table).not.toMatch(/\b(body|payload|headers?|secret|signature|email|phone|address)\s*:/i);
+  });
+
+  it("the stored items have the five fields of an item and no more", () => {
+    const validators = readCode("../../convex/lib/validators.ts");
+    const start = validators.indexOf("export const overdueItemValidator");
+    const item = validators.slice(start, validators.indexOf("});", start) + 3);
+    expect([...item.matchAll(/(\w+): v\.string\(\)/g)].map((match) => match[1]).sort()).toEqual([
+      "endDate",
+      "recipientUserId",
+      "reminderKey",
+      "requestId",
+      "toolName",
     ]);
   });
 
@@ -171,11 +242,13 @@ describe("the reminder write-back keeps its rules", () => {
 describe("the HTTP route", () => {
   const route = http.slice(http.indexOf("path: AUTOMATION_PATHS.overdueQuery"), http.indexOf("path: AUTOMATION_PATHS.remindersWriteback"));
 
-  it("passes the page size, the cursor and the server time to the internal mutation and answers its refusal as a stable code", () => {
+  it("passes the page size, the cursor, the server time, the verified event id and the body hash to the internal mutation and answers its refusal as a stable code", () => {
     expect(route).toMatch(/parseOverdueQuery\(verified\.body\)/);
     expect(route).toMatch(/ctx\.runMutation\(reserveOverdueRef, \{/);
     expect(route).not.toMatch(/runQuery/);
     expect(route).toMatch(/limit: query\.value\.limit/);
+    expect(route).toMatch(/eventId: query\.value\.eventId/);
+    expect(route).toMatch(/canonicalPayloadHash: verified\.canonicalPayloadHash/);
     expect(route).toMatch(/nowMs: Date\.now\(\)/);
     expect(route).toMatch(/if \(!result\.ok\) return errorResponse\(result\.code\)/);
     expect(route).not.toMatch(/process\.env/);

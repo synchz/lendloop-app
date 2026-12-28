@@ -9,6 +9,7 @@ import {
   failureClassValidator,
   outboxPayloadValidator,
   outboxStatusValidator,
+  overdueItemValidator,
   receiptOutcomeValidator,
   storedReminderOutcomeValidator,
   toolStatusValidator,
@@ -144,6 +145,24 @@ export default defineSchema({
     providerRef: v.optional(v.string()),
     errorCode: v.optional(v.string()),
   }).index("by_request_date", ["requestId", "reminderDateUtc"]),
+
+  // The receipt of an overdue query, one row per event id (Convex has no unique
+  // constraint: the internal function reads by_eventId and inserts in one
+  // transaction, so two racing calls conflict on that read and one is retried).
+  // It is written in the same transaction as the reservations the query made. A
+  // repeat of the query with the same event id and the same canonicalPayloadHash
+  // (the SHA-256 of the canonical request body) is answered with the stored page
+  // and reserves nothing; the same event id with another hash is refused. Only a
+  // query that was answered is stored. The items are those of the page, and a replay
+  // checks each loan again. No request body, header or signature is stored.
+  overdueQueryReceipts: defineTable({
+    eventId: v.string(),
+    canonicalPayloadHash: v.string(),
+    reminderDateUtc: v.string(),
+    items: v.array(overdueItemValidator),
+    nextCursor: v.union(v.string(), v.null()),
+    createdAt: v.number(),
+  }).index("by_eventId", ["eventId"]),
 
   // Failures reported by the automation service's error workflow. Identifiers
   // and a stable error code only: never a secret, a payload or contact data.

@@ -11,10 +11,12 @@ import {
   TOMORROW,
   YESTERDAY,
   allPages,
+  fakeHash,
   freezeClock,
   idsOf,
   makeTest,
   pageOf,
+  queryReceiptRows,
   reminderOutcomes,
   reminderRows,
   restoreClock,
@@ -785,5 +787,142 @@ describe("the cursor carries the reminder date", () => {
     expect(first.reminderDateUtc).toBe(TODAY);
     const second = await runQuery(t, { limit: 1, cursor: first.nextCursor as string }, MIDNIGHT_START);
     expect(second).toEqual({ ok: false, code: "INVALID_PAYLOAD" });
+  });
+});
+
+/*
+ * Decision 0017: the selection is idempotent by event id. The HTTP layer passes the
+ * verified event id and the SHA-256 of the canonical body; the receipt is written in
+ * the same transaction as the reservations. The signed route is tested in
+ * tests/integration/overdue.
+ */
+describe("the query receipt", () => {
+  const EVENT = "evt_receipt_1";
+  const HASH = fakeHash(1);
+
+  it("stores one receipt with the page that was returned, in the call that reserved the loans", async () => {
+    const { t, world } = await setup();
+    const ids = await seedApprovedLoans(t, world, ["2026-12-01", "2026-12-02", "2026-12-03"]);
+    const page = await pageOf(t, { limit: 2, eventId: EVENT, canonicalPayloadHash: HASH });
+    const receipts = await queryReceiptRows(t);
+    expect(receipts).toHaveLength(1);
+    expect(receipts[0]).toMatchObject({
+      eventId: EVENT,
+      canonicalPayloadHash: HASH,
+      reminderDateUtc: TODAY,
+      items: page.items,
+      nextCursor: page.nextCursor,
+    });
+    expect(page.items.map((item) => item.requestId)).toEqual([ids[0], ids[1]]);
+    expect(await reminderOutcomes(t)).toEqual(["reserved", "reserved"]);
+  });
+
+  it("stores the time the page was made from the passed time", async () => {
+    const { t } = await setup();
+    const passed = Date.parse("2026-12-28T03:15:00.000Z");
+    await pageOf(t, { limit: 5, eventId: EVENT, canonicalPayloadHash: HASH }, passed);
+    expect((await queryReceiptRows(t))[0].createdAt).toBe(passed);
+  });
+
+  it("answers the same event id and hash with the stored page, whatever the passed time, and writes nothing", async () => {
+    const { t, world } = await setup();
+    await seedApprovedLoans(t, world, ["2026-12-01", "2026-12-02", "2026-12-03"]);
+    const args = { limit: 2, eventId: EVENT, canonicalPayloadHash: HASH };
+    const first = await pageOf(t, args);
+    const rows = await reminderRows(t);
+    const receipts = await queryReceiptRows(t);
+
+    for (const when of [NOON, NOON + 1_000, AFTER_RESERVATION, MIDNIGHT_START]) {
+      expect(await pageOf(t, args, when)).toEqual(first);
+    }
+    expect(await reminderRows(t)).toEqual(rows);
+    expect(await queryReceiptRows(t)).toEqual(receipts);
+  });
+
+  it("answers a replay before it looks at the cursor, which the replayed call has already been through", async () => {
+    const { t, world } = await setup();
+    await seedApprovedLoans(t, world, ["2026-12-01", "2026-12-02", "2026-12-03"]);
+    const first = await pageOf(t, { limit: 1 });
+    const args = { limit: 1, cursor: first.nextCursor as string, eventId: EVENT, canonicalPayloadHash: HASH };
+    const second = await pageOf(t, args);
+    // The loan the cursor names is gone since; the stored page is still the answer.
+    const named = (await reminderRows(t))[0].requestId;
+    await t.run(async (ctx) => ctx.db.delete(named));
+    expect(await pageOf(t, args)).toEqual(second);
+  });
+
+  it("refuses the same event id with another hash, whatever else is the same, and writes nothing", async () => {
+    const { t, world } = await setup();
+    await seedApprovedLoans(t, world, ["2026-12-01", "2026-12-02"]);
+    await pageOf(t, { limit: 1, eventId: EVENT, canonicalPayloadHash: HASH });
+    const rows = await reminderRows(t);
+    const receipts = await queryReceiptRows(t);
+    for (const args of [
+      { limit: 1, eventId: EVENT, canonicalPayloadHash: fakeHash(2) },
+      { limit: 2, eventId: EVENT, canonicalPayloadHash: fakeHash(3) },
+      { limit: 1, eventId: EVENT, canonicalPayloadHash: fakeHash(2), cursor: "c1_zz" },
+    ]) {
+      expect(await runQuery(t, args), JSON.stringify(args)).toEqual({ ok: false, code: "IDEMPOTENCY_KEY_REUSED" });
+    }
+    expect(await reminderRows(t)).toEqual(rows);
+    expect(await queryReceiptRows(t)).toEqual(receipts);
+  });
+
+  it("treats another event id with the same hash as a new query", async () => {
+    const { t, world } = await setup();
+    const ids = await seedApprovedLoans(t, world, ["2026-12-01", "2026-12-02"]);
+    const first = await pageOf(t, { limit: 1, eventId: EVENT, canonicalPayloadHash: HASH });
+    const second = await pageOf(t, { limit: 1, eventId: "evt_receipt_2", canonicalPayloadHash: HASH });
+    expect(first.items.map((item) => item.requestId)).toEqual([ids[0]]);
+    expect(second.items.map((item) => item.requestId)).toEqual([ids[1]]);
+    expect(await queryReceiptRows(t)).toHaveLength(2);
+  });
+
+  it("leaves out of a replay a loan that is no longer approved, or that is gone, and keeps the rest and the next cursor", async () => {
+    const { t, world } = await setup();
+    const ids = await seedApprovedLoans(t, world, ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"]);
+    const args = { limit: 3, eventId: EVENT, canonicalPayloadHash: HASH };
+    const first = await pageOf(t, args);
+    expect(first.nextCursor).not.toBeNull();
+    await t.run(async (ctx) => {
+      await ctx.db.patch(ids[0] as never, { status: "returned", returnedAt: NOON });
+      await ctx.db.delete(ids[2] as never);
+    });
+    const replay = await pageOf(t, args);
+    expect(replay.items.map((item) => item.requestId)).toEqual([ids[1]]);
+    expect(replay.nextCursor).toBe(first.nextCursor);
+    expect(replay.reminderDateUtc).toBe(first.reminderDateUtc);
+  });
+
+  it("does not store a receipt for a refused call, and the event id can be used afterwards", async () => {
+    const { t, world } = await setup();
+    await seedApprovedLoans(t, world, ["2026-12-01"]);
+    const bad = { eventId: EVENT, canonicalPayloadHash: HASH };
+    expect(await runQuery(t, { limit: 0, ...bad })).toEqual({ ok: false, code: "INVALID_PAYLOAD" });
+    expect(await runQuery(t, { limit: 5, cursor: "c1_zz", ...bad })).toEqual({ ok: false, code: "INVALID_PAYLOAD" });
+    expect(await runQuery(t, { limit: 5, ...bad }, -1)).toEqual({ ok: false, code: "INTERNAL_ERROR" });
+    expect(await queryReceiptRows(t)).toEqual([]);
+    expect(await reminderRows(t)).toEqual([]);
+    expect((await pageOf(t, { limit: 5, ...bad })).items).toHaveLength(1);
+  });
+
+  it("stores no receipt, and keeps no reservation, if the page cannot be completed", async () => {
+    const { t, world } = await setup();
+    await seedApprovedLoans(t, world, ["2026-12-01"]);
+    expect(await runQuery(t, { limit: 5, eventId: "bad id", canonicalPayloadHash: HASH })).toEqual({ ok: false, code: "INTERNAL_ERROR" });
+    for (const canonicalPayloadHash of ["", "abc", "A".repeat(64), "g".repeat(64), "0".repeat(63)]) {
+      expect(await runQuery(t, { limit: 5, eventId: EVENT, canonicalPayloadHash }), canonicalPayloadHash).toEqual({
+        ok: false,
+        code: "INTERNAL_ERROR",
+      });
+    }
+    expect(await queryReceiptRows(t)).toEqual([]);
+    expect(await reminderRows(t)).toEqual([]);
+  });
+
+  it("takes the event id and the hash from the caller as arguments, and no other new argument", async () => {
+    const { t } = await setup();
+    await expect(runQuery(t, { limit: 5, receipt: "x" } as never)).rejects.toThrow();
+    await expect(runQuery(t, { limit: 5, items: [] } as never)).rejects.toThrow();
   });
 });

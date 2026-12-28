@@ -1,6 +1,7 @@
 // @vitest-environment edge-runtime
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { issueOverdueCursor } from "../../../convex/domain/overdue";
 import { signAutomationRequest } from "../../../convex/lib/signatures";
 import { NOON_SECONDS, SECRET, WINDOW_MS, postRawSigned } from "../../automation/support";
 import {
@@ -17,6 +18,7 @@ import {
   postNow,
   postSigned,
   queryBody,
+  queryReceiptRows,
   readJson,
   receiptRows,
   reminderBody,
@@ -167,12 +169,21 @@ describe("REQ-031-AC2: the signed query returns only currently overdue, unreturn
     expect(after.body.items.map((item) => item.reminderKey)).toEqual([`${id}:${TOMORROW}`]);
   });
 
+  // Changed on purpose by Decision 0017 (SEC-009): this test used to send the same query
+  // twice (same event id, same body) and expect the second answer to be []. The query is
+  // now idempotent by event id, so an identical repeat is a retry and gets the stored
+  // page back. A different question, a new event id, while the reservation holds is the
+  // one that is offered nothing. The replay rule itself is tested further down.
   it("the key is the same on every call for the same loan and day", async () => {
     const { t, world } = await setup();
     await seedLoan(t, world, { status: "approved", endDate: YESTERDAY });
-    const first = await queryPage(t);
-    // Asked again while the reservation holds, the loan is not offered; asked again
-    // once it has ended, it is offered again under the same key.
+    const body = queryBody();
+    const first = await readJson(await postNow(t, PATHS.overdueQuery, body));
+    // An identical repeat (a retry) is answered with the same page, not with [].
+    const repeat = await readJson(await postNow(t, PATHS.overdueQuery, body));
+    expect(repeat).toEqual(first);
+    // Asked again as a new query while the reservation holds, the loan is not offered;
+    // asked again once it has ended, it is offered again under the same key.
     expect((await queryPage(t)).body.items).toEqual([]);
     setClock(NOON + THIRTY_MINUTES + 60_000);
     const second = await queryPage(t);
@@ -280,6 +291,233 @@ describe("REQ-031-AC6: the signed query reserves the loans it returns", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ outcome: "sent", reminderKey: `${id}:${TODAY}` });
     expect(rows[0].reservedUntil).toBeUndefined();
+  });
+});
+
+describe("REQ-031-AC5, AC6 (Decision 0017): the overdue query is idempotent by event id", () => {
+  const retryId = "evt_retry_1";
+
+  // The same signed body sent again at the current clock, as a retry would: a new
+  // timestamp and so a new signature, the same canonical body and the same hash.
+  async function send(t: T, body: Record<string, unknown>) {
+    return readJson(await postSigned(t, PATHS.overdueQuery, body, { timestampSeconds: Math.floor(Date.now() / 1000) + 5 }));
+  }
+
+  async function threeLoans() {
+    const { t, world } = await setup();
+    const ids = await seedApprovedLoans(t, world, ["2026-12-01", "2026-12-02", "2026-12-03"]);
+    return { t, world, ids };
+  }
+
+  it("an exact replay returns the same page and creates no reservation row, receipt or change", async () => {
+    const { t, ids } = await threeLoans();
+    const body = queryBody({ eventId: retryId, limit: 2 });
+    const first = await send(t, body);
+    expect(first.status).toBe(200);
+    expect((first.body as Page).items.map((item) => item.requestId)).toEqual([ids[0], ids[1]]);
+    const rowsAfterFirst = await reminderRows(t);
+    const receiptsAfterFirst = await queryReceiptRows(t);
+    expect(rowsAfterFirst).toHaveLength(2);
+    expect(receiptsAfterFirst).toHaveLength(1);
+
+    const replay = await send(t, body);
+    expect(replay).toEqual(first);
+    expect(await reminderRows(t)).toEqual(rowsAfterFirst);
+    expect(await queryReceiptRows(t)).toEqual(receiptsAfterFirst);
+  });
+
+  it("a retry after a lost response returns the same loans, not an empty or a later page", async () => {
+    const { t, ids } = await threeLoans();
+    const body = queryBody({ eventId: retryId, limit: 2 });
+    // The first answer never reaches the workflow: it is dropped here.
+    await send(t, body);
+
+    const retry = await send(t, body);
+    expect(retry.status).toBe(200);
+    const page = retry.body as Page;
+    expect(page.items.map((item) => item.requestId)).toEqual([ids[0], ids[1]]);
+    expect(page.nextCursor).not.toBeNull();
+    expect(page.reminderDateUtc).toBe(TODAY);
+    expect(page.items.map((item) => item.reminderKey)).toEqual([`${ids[0]}:${TODAY}`, `${ids[1]}:${TODAY}`]);
+    expect(await reminderOutcomes(t)).toEqual(["reserved", "reserved"]);
+  });
+
+  it("the page of a replay keeps the stored next cursor, which still leads to the rest", async () => {
+    const { t, ids } = await threeLoans();
+    const body = queryBody({ eventId: retryId, limit: 2 });
+    const first = (await send(t, body)).body as Page;
+    const replay = (await send(t, body)).body as Page;
+    expect(replay.nextCursor).toBe(first.nextCursor);
+    const next = await queryPage(t, { limit: 2, cursor: replay.nextCursor as string });
+    expect(next.body.items.map((item) => item.requestId)).toEqual([ids[2]]);
+    expect(next.body.nextCursor).toBeNull();
+  });
+
+  it("the same event id with another limit is IDEMPOTENCY_KEY_REUSED and reserves nothing", async () => {
+    const { t } = await threeLoans();
+    await send(t, queryBody({ eventId: retryId, limit: 1 }));
+    const rows = await reminderRows(t);
+    const receipts = await queryReceiptRows(t);
+
+    const answer = await send(t, queryBody({ eventId: retryId, limit: 100 }));
+    expect(answer).toMatchObject({ status: 409, body: refusal("IDEMPOTENCY_KEY_REUSED") });
+    expect(answer.text).not.toMatch(/reminderKey|requestId/);
+    expect(await reminderRows(t)).toEqual(rows);
+    expect(await queryReceiptRows(t)).toEqual(receipts);
+  });
+
+  it("the same event id with another cursor is IDEMPOTENCY_KEY_REUSED and reserves nothing", async () => {
+    const { t } = await threeLoans();
+    const first = (await send(t, queryBody({ eventId: retryId, limit: 1 }))).body as Page;
+    const rows = await reminderRows(t);
+    const receipts = await queryReceiptRows(t);
+
+    const answer = await send(t, queryBody({ eventId: retryId, limit: 1, cursor: first.nextCursor as string }));
+    expect(answer).toMatchObject({ status: 409, body: refusal("IDEMPOTENCY_KEY_REUSED") });
+    expect(await reminderRows(t)).toEqual(rows);
+    expect(await queryReceiptRows(t)).toEqual(receipts);
+  });
+
+  it("a replay after a loan was returned leaves that loan out, and keeps the stored next cursor", async () => {
+    const { t, ids } = await threeLoans();
+    const body = queryBody({ eventId: retryId, limit: 2 });
+    const first = (await send(t, body)).body as Page;
+    await t.run(async (ctx) => ctx.db.patch(ids[1] as never, { status: "returned", returnedAt: NOON }));
+    const rows = await reminderRows(t);
+
+    const replay = await send(t, body);
+    expect(replay.status).toBe(200);
+    const page = replay.body as Page;
+    expect(page.items.map((item) => item.requestId)).toEqual([ids[0]]);
+    expect(page.nextCursor).toBe(first.nextCursor);
+    expect(page.reminderDateUtc).toBe(first.reminderDateUtc);
+    // The reservation of the returned loan is left as it was: nothing is added, changed or removed.
+    expect(await reminderRows(t)).toEqual(rows);
+  });
+
+  it("a replay leaves out a loan that no longer exists", async () => {
+    const { t, ids } = await threeLoans();
+    const body = queryBody({ eventId: retryId, limit: 3 });
+    await send(t, body);
+    await t.run(async (ctx) => ctx.db.delete(ids[0] as never));
+    const replay = (await send(t, body)).body as Page;
+    expect(replay.items.map((item) => item.requestId)).toEqual([ids[1], ids[2]]);
+  });
+
+  it("a new event id gets the next loans: those the first page reserved are not offered again", async () => {
+    const { t, ids } = await threeLoans();
+    const first = await queryPage(t, { limit: 2 });
+    const second = await queryPage(t, { limit: 2 });
+    expect(first.body.items.map((item) => item.requestId)).toEqual([ids[0], ids[1]]);
+    expect(second.body.items.map((item) => item.requestId)).toEqual([ids[2]]);
+    expect(await queryReceiptRows(t)).toHaveLength(2);
+    expect(await reminderOutcomes(t)).toEqual(["reserved", "reserved", "reserved"]);
+  });
+
+  it("a replay does not extend or renew a reservation, inside the reservation time or after it", async () => {
+    const { t } = await threeLoans();
+    const body = queryBody({ eventId: retryId, limit: 3 });
+    const first = (await send(t, body)).body as Page;
+    const rows = await reminderRows(t);
+    const expiry = rows[0].reservedUntil as number;
+
+    setClock(NOON + THIRTY_MINUTES / 2);
+    expect(((await send(t, body)).body as Page).items).toEqual(first.items);
+    expect(await reminderRows(t)).toEqual(rows);
+
+    // After the reservation has ended a new query would take the loans again and move
+    // the expiry. A retry of the old one is still only a replay.
+    setClock(expiry + 60_000);
+    expect(((await send(t, body)).body as Page).items).toEqual(first.items);
+    expect(await reminderRows(t)).toEqual(rows);
+    expect((await reminderRows(t))[0].reservedUntil).toBe(expiry);
+  });
+
+  it("a replay keeps the reminder date of the first answer, even when it arrives after midnight UTC", async () => {
+    const { t, ids } = await threeLoans();
+    setClock(Date.parse("2026-12-28T23:59:00.000Z"));
+    const body = queryBody({ eventId: retryId, limit: 5 });
+    const first = (await send(t, body)).body as Page;
+    expect(first.reminderDateUtc).toBe(TODAY);
+
+    setClock(Date.parse("2026-12-29T00:01:00.000Z"));
+    const replay = (await send(t, body)).body as Page;
+    expect(replay).toEqual(first);
+    expect(replay.items.map((item) => item.reminderKey)).toEqual(ids.map((id) => `${id}:${TODAY}`));
+    expect(await reminderRows(t)).toHaveLength(3);
+  });
+
+  it("an empty page is stored too: a replay does not pick up a loan that became overdue since", async () => {
+    const { t, world } = await setup();
+    const body = queryBody({ eventId: retryId });
+    expect(((await send(t, body)).body as Page).items).toEqual([]);
+    await seedLoan(t, world, { status: "approved", endDate: YESTERDAY });
+
+    expect(((await send(t, body)).body as Page).items).toEqual([]);
+    expect(await reminderRows(t)).toEqual([]);
+    expect((await queryPage(t)).body.items).toHaveLength(1);
+  });
+
+  it("stores the event id, the body hash, the date, the page and a time, and no body, header or signature", async () => {
+    const { t, ids } = await threeLoans();
+    const body = queryBody({ eventId: retryId, limit: 2 });
+    const page = (await send(t, body)).body as Page;
+    const [receipt] = await queryReceiptRows(t);
+    expect(receipt).toMatchObject({ eventId: retryId, reminderDateUtc: TODAY, items: page.items, nextCursor: page.nextCursor });
+    expect(receipt.canonicalPayloadHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(receipt.createdAt).toBeGreaterThanOrEqual(NOON);
+    expect(receipt.createdAt).toBeLessThanOrEqual(NOON + WINDOW_MS);
+    expect(Object.keys(receipt).sort()).toEqual(
+      ["_creationTime", "_id", "canonicalPayloadHash", "createdAt", "eventId", "items", "nextCursor", "reminderDateUtc"].sort(),
+    );
+    expect(page.items.map((item) => item.requestId)).toEqual([ids[0], ids[1]]);
+    expect(JSON.stringify(receipt)).not.toMatch(/signature|v1=|secret/i);
+  });
+
+  it("a refused request stores no receipt and reserves nothing, and its event id can still be used", async () => {
+    const { t, ids } = await threeLoans();
+    const otherDay = issueOverdueCursor(ids[0], YESTERDAY) as string;
+    for (const [name, answer] of [
+      ["a limit of 0", await send(t, queryBody({ eventId: retryId, limit: 0 }))],
+      ["a limit of 101", await send(t, queryBody({ eventId: retryId, limit: 101 }))],
+      ["a cursor of no kind this server issued", await send(t, queryBody({ eventId: retryId, cursor: "c1_zz" }))],
+      ["a cursor of another day", await send(t, queryBody({ eventId: retryId, cursor: otherDay }))],
+      [
+        "a wrong signature",
+        await readJson(await postSigned(t, PATHS.overdueQuery, queryBody({ eventId: retryId }), { secret: `${SECRET}x` })),
+      ],
+      [
+        "a stale timestamp",
+        await readJson(await postSigned(t, PATHS.overdueQuery, queryBody({ eventId: retryId }), { timestampSeconds: NOON_SECONDS - 301 })),
+      ],
+    ] as const) {
+      expect(answer.status, name).toBeGreaterThanOrEqual(400);
+      expect(await queryReceiptRows(t), name).toEqual([]);
+      expect(await reminderRows(t), name).toEqual([]);
+    }
+    // None of those used up the event id: it is a first use now.
+    const ok = await send(t, queryBody({ eventId: retryId, limit: 1 }));
+    expect(ok.status).toBe(200);
+    expect((ok.body as Page).items.map((item) => item.requestId)).toEqual([ids[0]]);
+  });
+
+  it("a request whose cursor is refused after its event id was used is IDEMPOTENCY_KEY_REUSED, not a new reservation", async () => {
+    const { t } = await threeLoans();
+    await send(t, queryBody({ eventId: retryId, limit: 1 }));
+    const rows = await reminderRows(t);
+    const answer = await send(t, queryBody({ eventId: retryId, limit: 1, cursor: "c1_6162" }));
+    expect(answer).toMatchObject({ status: 409, body: refusal("IDEMPOTENCY_KEY_REUSED") });
+    expect(await reminderRows(t)).toEqual(rows);
+  });
+
+  it("the write-back of a replayed loan still works on the reserved row", async () => {
+    const { t } = await threeLoans();
+    const body = queryBody({ eventId: retryId, limit: 1 });
+    await send(t, body);
+    const item = ((await send(t, body)).body as Page).items[0];
+    const answer = await readJson(await postNow(t, PATHS.remindersWriteback, writebackFor(item)));
+    expect(answer).toMatchObject({ status: 200, body: { ok: true, outcome: "recorded" } });
+    expect(await reminderOutcomes(t)).toEqual(["sent"]);
   });
 });
 

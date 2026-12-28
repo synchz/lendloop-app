@@ -11,7 +11,7 @@ import {
   freezeClock,
   makeTest,
   postSigned,
-  queryBody,
+  queryBody as contractQueryBody,
   readJson,
   reminderBody,
   restoreClock,
@@ -36,13 +36,25 @@ export {
   freezeClock,
   makeTest,
   postSigned,
-  queryBody,
   readJson,
   reminderBody,
   restoreClock,
   seedWorld,
 };
 export type { T, World };
+
+/*
+ * The overdue query is idempotent by event id (Decision 0017): the same event id
+ * with the same body is a replay, and with another body it is refused. A test that
+ * means to ask a new question therefore needs a new event id, as the workflow sends
+ * one for each query. This builds the contract body with a fresh event id each time;
+ * a test that means a retry passes the same body again, or names the id.
+ */
+let querySerial = 0;
+export function queryBody(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  querySerial += 1;
+  return contractQueryBody({ eventId: `evt_query_${querySerial}`, ...overrides });
+}
 
 export const YESTERDAY = "2026-12-27";
 export const TOMORROW = "2026-12-29";
@@ -166,17 +178,34 @@ export type QueryAnswer =
   | { ok: true; page: { schemaVersion: 1; reminderDateUtc: string; items: OverdueItemRow[]; nextCursor: string | null } }
   | { ok: false; code: string };
 
+export async function queryReceiptRows(t: T) {
+  return t.run(async (ctx) => ctx.db.query("overdueQueryReceipts").collect());
+}
+
+/** A SHA-256 hex string (64 lower case hex characters) made from a number, so a test can name a body. */
+export function fakeHash(n: number): string {
+  return n.toString(16).padStart(64, "0");
+}
+
+export type QueryArgs = { limit: number; cursor?: string; eventId?: string; canonicalPayloadHash?: string };
+
+let directSerial = 0;
+
 /*
  * The internal selection, called directly (no HTTP layer). It is a mutation: it
  * reserves every loan it returns. The server time is an argument; unless a test
- * passes one, it is the fixed test clock, as the HTTP action would read it.
+ * passes one, it is the fixed test clock, as the HTTP action would read it. The
+ * event id and the body hash come from the HTTP layer; unless a test names them,
+ * each call gets a new event id and a new hash, so it is a new query.
  */
-export async function runQuery(t: T, args: { limit: number; cursor?: string }, nowMs: number = Date.now()) {
-  return (await t.mutation(anyApi.automation.reserveOverdue, { ...args, nowMs } as never)) as QueryAnswer;
+export async function runQuery(t: T, args: QueryArgs, nowMs: number = Date.now()) {
+  directSerial += 1;
+  const fresh = { eventId: `evt_direct_${directSerial}`, canonicalPayloadHash: fakeHash(directSerial) };
+  return (await t.mutation(anyApi.automation.reserveOverdue, { ...fresh, ...args, nowMs } as never)) as QueryAnswer;
 }
 
 /** The page of a selection that must succeed. */
-export async function pageOf(t: T, args: { limit: number; cursor?: string }, nowMs?: number) {
+export async function pageOf(t: T, args: QueryArgs, nowMs?: number) {
   const answer = await runQuery(t, args, nowMs);
   if (!answer.ok) throw new Error(`query refused: ${answer.code}`);
   return answer.page;

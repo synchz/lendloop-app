@@ -101,6 +101,7 @@ describe("convex/automation.ts", () => {
     expect([...automation.matchAll(/db\.insert\(\s*"([A-Za-z]+)"/g)].map((match) => match[1]).sort()).toEqual([
       "automationFailures",
       "automationReceipts",
+      "overdueQueryReceipts",
       "overdueReminders",
     ]);
     expect(automation).not.toMatch(/db\.(delete|replace)\(/);

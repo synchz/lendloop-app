@@ -7,6 +7,7 @@ import {
   checkEventWritebackState,
   checkReminderWriteback,
   decideReceipt,
+  isSafeEventId,
   isSha256Hex,
   parseEventWriteback,
   parseFailureReport,
@@ -97,7 +98,8 @@ import type schema from "./schema";
  * - failures: one automationFailures row of ids and a stable error code, linked to
  *   the outbox event by its event id. It never changes the outbox row.
  * - reserveOverdue: the paginated overdue selection, which reserves each loan it
- *   returns (see below).
+ *   returns and stores a receipt of the page under the request's event id, so a
+ *   repeat of the same query is answered with the same page (see below).
  *
  * Delivery (docs/automation-contract.md, "Delivery"), rules in
  * convex/domain/dispatch.ts:
@@ -356,6 +358,46 @@ export type OverdueQueryPage = {
 
 export type OverdueQueryResult = { ok: true; page: OverdueQueryPage } | { ok: false; code: ErrorCode };
 
+type QueryReceiptRow = Omit<DocumentByName<DataModel, "overdueQueryReceipts">, "_id" | "_creationTime">;
+
+// The one place a query receipt is created.
+async function insertQueryReceipt(ctx: WriteCtx, row: QueryReceiptRow): Promise<void> {
+  await ctx.db.insert("overdueQueryReceipts", row);
+}
+
+/*
+ * The answer to a repeat of a query that was already answered (same event id, same
+ * body): the stored page, with the date, the items and the next cursor it had. Each
+ * stored loan is read again, and one that is no longer an approved loan overdue on the
+ * page's date is left out (a returned loan, for example, or one that was deleted). The
+ * cursor is kept as it was stored. This writes nothing: no reservation is made,
+ * renewed or extended, and no receipt is stored, so a retry never changes which loans
+ * are held.
+ */
+async function replayOverdue(
+  ctx: WriteCtx,
+  receipt: DocumentByName<DataModel, "overdueQueryReceipts">,
+): Promise<OverdueQueryResult> {
+  const items: OverdueItem[] = [];
+  for (const item of receipt.items) {
+    const id = ctx.db.normalizeId("borrowRequests", item.requestId);
+    if (id === null) continue;
+    const loan = await ctx.db.get(id);
+    if (loan === null || !isOverdueLoan(loan, receipt.reminderDateUtc)) continue;
+    items.push({
+      reminderKey: item.reminderKey,
+      requestId: item.requestId,
+      toolName: item.toolName,
+      endDate: item.endDate,
+      recipientUserId: item.recipientUserId,
+    });
+  }
+  return {
+    ok: true,
+    page: { schemaVersion: 1, reminderDateUtc: receipt.reminderDateUtc, items, nextCursor: receipt.nextCursor },
+  };
+}
+
 // Where a page starts: just after this loan in the order (end date, creation time).
 type ScanPosition = { endDate: string; creationTime: number };
 
@@ -442,7 +484,18 @@ async function readOverdueCandidates(ctx: WriteCtx, today: string, after: ScanPo
  * reminder date. A bad limit, a cursor this server did not issue, a cursor for
  * another date, or a cursor that names no borrow request is INVALID_PAYLOAD (the
  * contract's code for a malformed field), returned as a value; nothing is reserved
- * then. A clock value that is not a time is INTERNAL_ERROR: the caller is the server.
+ * then. A clock value that is not a time, an event id that is not a safe id or a
+ * body hash that is not SHA-256 hex is INTERNAL_ERROR: the caller is the server.
+ *
+ * Idempotency by event id (Decision 0017): the HTTP action passes the verified event
+ * id of the request (the same as its header) and the SHA-256 of its canonical body.
+ * The receipt for the event id is read before anything else is. With the same hash
+ * the stored page is answered again (replayOverdue) and nothing is reserved, renewed
+ * or stored, so a retry after a lost response gets the same loans and a replayed
+ * request holds back no more. With another hash the call is IDEMPOTENCY_KEY_REUSED
+ * and nothing changes. With no receipt the selection runs, and the receipt (hash,
+ * date, items and next cursor) is stored in this same transaction as the
+ * reservations. A refused call stores no receipt, so its event id is still unused.
  */
 export const reserveOverdue = internalMutationGeneric({
   args: reserveOverdueArgs,
@@ -450,6 +503,18 @@ export const reserveOverdue = internalMutationGeneric({
     const c = writeCtx(ctx);
     if (!isValidPageLimit(args.limit)) return { ok: false, code: "INVALID_PAYLOAD" };
     if (!isValidClockValue(args.nowMs)) return { ok: false, code: "INTERNAL_ERROR" };
+    if (!isSafeEventId(args.eventId)) return { ok: false, code: "INTERNAL_ERROR" };
+    if (!isSha256Hex(args.canonicalPayloadHash)) return { ok: false, code: "INTERNAL_ERROR" };
+
+    // A repeat of a query that was answered gets the stored page and changes nothing;
+    // the same event id with another body is refused. Nothing below runs for either.
+    const receipt = await c.db
+      .query("overdueQueryReceipts")
+      .withIndex("by_eventId", (q) => q.eq("eventId", args.eventId))
+      .first();
+    const decision = decideReceipt(receipt, args.canonicalPayloadHash);
+    if (decision === "reused") return { ok: false, code: "IDEMPOTENCY_KEY_REUSED" };
+    if (decision === "replay" && receipt !== null) return replayOverdue(c, receipt);
 
     const now = args.nowMs;
     const today = reminderDateFor(now);
@@ -501,7 +566,18 @@ export const reserveOverdue = internalMutationGeneric({
       // reservations made above are rolled back with the failed call.
       if (nextCursor === null) throw new Error("cursor_unavailable");
     }
-    return { ok: true, page: { schemaVersion: 1, reminderDateUtc: today, items, nextCursor } };
+    // The receipt is stored with the reservations above, in this transaction, so a
+    // page that was handed out always has one, and a failed call has neither.
+    await insertQueryReceipt(c, {
+      eventId: args.eventId,
+      canonicalPayloadHash: args.canonicalPayloadHash,
+      reminderDateUtc: today,
+      items,
+      nextCursor,
+      createdAt: now,
+    });
+    const page: OverdueQueryPage = { schemaVersion: 1, reminderDateUtc: today, items, nextCursor };
+    return { ok: true, page };
   },
 });
 

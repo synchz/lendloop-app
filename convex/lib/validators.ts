@@ -172,13 +172,28 @@ export const applyAutomationCommandArgs = {
   command: automationCommandValidator,
 };
 
+// One loan on an overdue page, as it is stored in a query receipt: the five fields
+// of OverdueItem (convex/domain/overdue.ts) and nothing else.
+export const overdueItemValidator = v.object({
+  reminderKey: v.string(),
+  requestId: v.string(),
+  toolName: v.string(),
+  endDate: v.string(),
+  recipientUserId: v.string(),
+});
+
 // The arguments of the internal overdue selection. limit and cursor come from the
 // signed request; nowMs is the server clock, read by the HTTP action after the
-// signature check. n8n never supplies a date, a time or a status.
+// signature check. eventId is the verified event id of the request (it equals the
+// header) and canonicalPayloadHash is the SHA-256 of its canonical body, both from
+// the signature check, so a repeat of the query can be recognised. n8n never
+// supplies a date, a time or a status.
 export const reserveOverdueArgs = {
   limit: v.number(),
   cursor: v.optional(v.string()),
   nowMs: v.number(),
+  eventId: v.string(),
+  canonicalPayloadHash: v.string(),
 };
 
 /*

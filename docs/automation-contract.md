@@ -246,7 +246,7 @@ This version (TASK-CONTRACT) is the foundation: transport, signing, canonical JS
 
 ## Overdue query
 
-`POST /api/automation/v1/overdue/query` tells the automation service which loans to remind a borrower about. Convex decides; n8n only asks for a page. The body holds a page size and an optional cursor and nothing else: it cannot carry a date, an overdue flag, a status or an owner (an unlisted key is refused), and `reminderDateUtc` in the answer is the server's UTC date. The selection reserves each loan it returns (one `overdueReminders` row with outcome `reserved`) and writes nothing else.
+`POST /api/automation/v1/overdue/query` tells the automation service which loans to remind a borrower about. Convex decides; n8n only asks for a page. The body holds a page size and an optional cursor and nothing else: it cannot carry a date, an overdue flag, a status or an owner (an unlisted key is refused), and `reminderDateUtc` in the answer is the server's UTC date. The selection reserves each loan it returns (one `overdueReminders` row with outcome `reserved`) and stores one receipt of the page under the request's `eventId` (see [Replay](#replay-of-a-query)); it writes nothing else. The request and answer shapes are those of v1 and have not changed.
 
 ### Which loans
 
@@ -281,11 +281,29 @@ The overdue query selects and reserves in one transaction (an internal mutation,
 
 - The row is inserted with `outcome` `reserved`, the server's `reminderKey`, and `reservedUntil`, the reservation expiry: the server time of the call plus **30 minutes**. This is longer than a normal workflow run and much shorter than a day.
 - A loan is **not returned** while its row for the date is a reservation that has not ended, or holds a recorded outcome (`sent`, `failed` or `skipped`). So two overlapping runs are not handed the same loan while a reservation is valid.
-- A reservation is over **at** its expiry instant (one millisecond before, it still holds). An over reservation with no recorded outcome may be reserved again: the loan is returned and the same row gets a new expiry, so there is still one row per loan and day. This is how a run that fetched loans and then stopped before it reported back does not lose the day's reminder.
+- A reservation is over **at** its expiry instant (one millisecond before, it still holds). An over reservation with no recorded outcome may be reserved again: the loan is returned and the same row gets a new expiry, so there is still one row per loan and day. This is how a **new** query (a new `eventId`), made after the expiry, picks up loans that an earlier run fetched and then stopped before it reported back, if such a catch-up run is made. It is not what protects a query whose answer was lost: a retry of that same query, with the same `eventId`, is answered with the same page at once, see [Replay](#replay-of-a-query).
 - The reminder write-back rechecks the stored loan as before, then turns the reserved row into the reported outcome (see [Receipts, idempotency and conflicts](#receipts-idempotency-and-conflicts)) and clears the expiry. A write-back that finds no row records the outcome as before. A write-back that arrives after the expiry still records on the reserved row. A loan returned between the query and the write-back is refused at the write-back, and its reserved row simply runs out.
 - `reserved` is not an outcome n8n can report (the write-back accepts `sent`, `failed` or `skipped` only) and a reserved row is never a delivered reminder. No admin view reads this table.
 
 A reservation does not make sending exactly once: a run that sends and then fails to write back is offered the loan again after the expiry, so a reminder can be sent twice in that case. It is bounded to one extra send per expiry, and the write-back's one-outcome-per-day rule still holds for the records.
+
+### Replay of a query
+
+The overdue query is idempotent by `eventId`, the same way a write-back is idempotent by its key. The route passes the request's `eventId` (the body's, which signature verification has already made equal to the `X-LendLoop-Event-Id` header) and the SHA-256 of the canonical body (`canonicalPayloadHash`) to the selection, which keeps one receipt per `eventId` in `overdueQueryReceipts`. The receipt holds the hash, the reminder date, the items and the `nextCursor` of the page that was answered, and a creation time. It is written in the same transaction as the reservations, so a page that was handed out always has a receipt and a call that failed has neither. It holds no request body, header or signature.
+
+| Case | Result |
+| --- | --- |
+| New `eventId` | The selection runs as described above: loans are chosen and reserved, the receipt is stored, `200` with the page. |
+| Same `eventId`, same canonical body | `200` with the **stored page**: the same `reminderDateUtc`, the same items in the same order and the same `nextCursor`. Nothing is reserved, renewed or extended, no receipt is stored and no row changes. A retry may carry a new timestamp and signature: the identity of the query is its body. |
+| Same `eventId`, different canonical body (another `limit` or `cursor`, for example) | `409` `IDEMPOTENCY_KEY_REUSED`. Nothing is reserved or changed. |
+| A refused request (a bad `limit`, a cursor the server did not issue or one for another date, a bad signature, a stale timestamp) | Its usual refusal. No receipt is stored and nothing is reserved, so its `eventId` is still unused. |
+
+- **Each stored loan is read again.** A loan that is no longer an approved loan overdue on the page's date, a returned loan for example, or one that no longer exists, is left out of the replayed page. The stored `nextCursor` is kept as it was.
+- **The date is the first answer's.** A replay that arrives after midnight UTC (it must still be inside the 5 minute timestamp window) answers the page's original `reminderDateUtc` and keys.
+- **An empty page is stored too.** A replay of it is empty, even if a loan became overdue since; a new `eventId` would pick that loan up.
+- **A replay does not know about write-backs.** It does not leave out a loan that has had an outcome recorded since the first answer; the write-back's one-outcome-per-day rule still refuses a second reminder for it.
+- **The workflow** sends a new `eventId` for each new query (each page of a run is a new query) and the same body, with the same `eventId`, when it retries one after a network error or a timeout. A retry after a lost response therefore gets the same loans, not an empty page.
+- **Limits.** Receipts are not removed by this task (retention is a carry-forward item). Because the stored items include the tool name and the borrower's user reference, the table is as sensitive as the answer itself and is read by no admin view.
 
 ### A failed reminder
 

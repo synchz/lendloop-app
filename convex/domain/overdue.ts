@@ -27,7 +27,9 @@ export const OVERDUE = {
   SCAN_MAX: 200,
   // How long a loan stays reserved for the reminder date once a page has handed it
   // out: 30 minutes. Longer than a normal workflow run, much shorter than a day, so
-  // a run that never reports back does not lose the loan's reminder for the day.
+  // a run that fetched loans and then failed before it sent can be followed by a
+  // catch-up run once the time is over. A retry of the same query (same event id) is
+  // answered with the same page and does not wait for the reservation to end.
   RESERVATION_MS: 30 * 60 * 1000,
   // The cursor is the reminder date, "_", then "c1_" plus the request id written as
   // lower case hex, so it stays inside the contract's 1..128 characters of
