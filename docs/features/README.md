@@ -10,3 +10,4 @@ One note per task. Each note uses the same sections: Requirement, Use cases, Acc
 | TASK-PUBLIC | [Public page and available tool list](TASK-PUBLIC.md) |
 | TASK-TOOLS | [Listings, discovery and My listings](TASK-TOOLS.md) |
 | TASK-OUTBOX | [Notification event contract and outbox insertion](TASK-OUTBOX.md) |
+| TASK-BORROW | [Borrow requests, owner decisions, returns and scoped views](TASK-BORROW.md) |

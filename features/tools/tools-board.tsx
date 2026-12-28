@@ -14,6 +14,12 @@ const listActive = makeFunctionReference<"query", { category?: ToolCategory }, T
   "tools:listActive",
 );
 
+// The caller's own active listings. Used only to leave the request link off
+// their own tools; the server refuses a request on one's own tool regardless.
+const listOwn = makeFunctionReference<"query", Record<string, never>, { id: string }[]>(
+  "tools:listMine",
+);
+
 function asCategory(value: string): ToolCategory | "" {
   return (TOOL_CATEGORIES as readonly string[]).includes(value) ? (value as ToolCategory) : "";
 }
@@ -48,6 +54,7 @@ function LiveToolList() {
     listActive,
     gate === "ready" ? (category === "" ? {} : { category }) : "skip",
   );
+  const own = useQuery(listOwn, gate === "ready" ? {} : "skip");
 
   let state: ToolListState;
   if (gate === "signed-out") state = { kind: "signed-out" };
@@ -55,11 +62,19 @@ function LiveToolList() {
   else if (gate === "loading" || tools === undefined) state = { kind: "loading" };
   else state = { kind: "ready", tools };
 
+  // Until the caller's own listings are known no request link is offered.
+  const ownIds = own === undefined ? null : new Set(own.map((listing) => listing.id));
+  const requestableIds =
+    state.kind === "ready" && ownIds !== null
+      ? state.tools.filter((tool) => !ownIds.has(tool.id)).map((tool) => tool.id)
+      : undefined;
+
   return (
     <ToolListView
       state={state}
       category={category}
       onCategoryChange={(value) => setCategory(asCategory(value))}
+      requestableIds={requestableIds}
     />
   );
 }

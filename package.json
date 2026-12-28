@@ -11,7 +11,7 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test:unit": "vitest run",
-    "test:convex": "vitest run tests/identity tests/domain tests/public tests/tools tests/outbox",
+    "test:convex": "vitest run tests/identity tests/domain tests/public tests/tools tests/outbox tests/requests tests/loans",
     "build": "next build"
   },
   "dependencies": {
