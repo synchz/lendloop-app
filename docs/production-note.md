@@ -7,7 +7,7 @@ This note separates what the take-home delivers today from what would be needed 
 - Runs locally: Next.js dev server, a local Convex deployment, a local n8n 2.50.20, and optionally a Clerk development instance. All on free or self-hosted tiers, no paid dependency.
 - Notification and reminder delivery is a **mock**: a record in n8n's static data. Nothing reaches a person. There is no contact lookup.
 - Real Clerk sign-in journeys run against a Clerk development instance with synthetic test users; they were extended to the signed-in flows. They passed 21 of 21 on `bc01eb2`; later commits change documentation only.
-- The Docker Compose reviewer route is written and **not run**.
+- The Docker Compose reviewer route was verified on a Linux Docker host on `14f359a`: n8n and the web app start, ports 5678 and 3000 bind to `127.0.0.1` only, and the three workflow imports succeed.
 - The 09:00 UTC schedule firing has not been observed; it was exercised by hand.
 - Convex enforces every rule and keeps every uniqueness guarantee; n8n only sends and reports back.
 - CI runs lint, typecheck, unit, Convex tests and build only.

@@ -51,7 +51,7 @@ n8n talks to Convex only through signed HTTP endpoints. A Convex mutation never 
 ## Environments
 
 - **Local, no Docker:** `npm run dev`, `npx convex dev` (local deployment), local n8n, optional Clerk development instance. This is the route that has been run.
-- **Docker Compose:** n8n (and optionally the web app) in containers on a Linux host, Convex on the host. Written and **not run**. See the [README](../README.md#route-b-docker-compose-for-reviewers-written-not-run).
+- **Docker Compose:** n8n (and optionally the web app) in containers on a Linux host, Convex on the host. **Verified** on `14f359a`. See the [README](../README.md#route-b-docker-compose-for-reviewers-verified-on-linux-docker).
 - **Production:** not built. See the [production note](production-note.md).
 
 ## Verification

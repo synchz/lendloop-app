@@ -1,5 +1,5 @@
-# LendLoop web app, local reviewer route only. NOT RUN: Docker is not installed on
-# the host where this was written, and the base image tag has not been pulled.
+# LendLoop web app, local reviewer route only. Built and started on a Linux Docker
+# host (Docker 29.9.2, Compose v5.6.1) on commit 14f359a.
 # No secret is baked in: only the public NEXT_PUBLIC_* names are build arguments.
 FROM node:24.24.0-bookworm-slim
 

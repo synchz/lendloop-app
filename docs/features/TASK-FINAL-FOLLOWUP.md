@@ -39,7 +39,7 @@ This follow-up removes the tracked guidance files, rewords code and test comment
 
 ### Neutral comments
 
-- Every code and test comment and test title that cited an internal record number now states the rule itself: the pending-request limits per borrower, the limits on admin powers, idempotency by event id, the 32-byte minimum for the signing secret, https everywhere with http for loopback only, and the callback not bound to a delivery attempt (an open owner decision). Behaviour, assertions and test logic are unchanged. A search for such numbers outside Markdown finds nothing.
+- Every code and test comment and test title that cited an internal record number now states the rule itself: the pending-request limits per borrower, the limits on admin powers, idempotency by event id, the 32-byte minimum for the signing secret, https everywhere with http for loopback only, and the callback not bound to a delivery attempt (an accepted v1 limitation and a production prerequisite). Behaviour, assertions and test logic are unchanged. A search for such numbers outside Markdown finds nothing.
 - Test titles that said "concurrent" in `tests/requests/requests-decisions.test.ts`, `tests/loans/loans.test.ts` and `tests/automation/idempotency-edge.test.ts` now say "in turn", because the Convex test runtime runs mutations one after the other. The tests are unchanged.
 
 ### Real Clerk journeys (`tests/e2e/clerk`)
@@ -70,7 +70,7 @@ This follow-up removes the tracked guidance files, rewords code and test comment
 - `ReturnLoanButton` takes optional `startDate` and `endDate`. With both, its accessible name is "Mark returned: <tool>, <start> to <end>"; it still starts with the visible label "Mark returned". My requests and Incoming requests pass the dates. Unit tests updated and extended (half a range is left out; "undefined" is never shown).
 - Admin lender buttons (WCAG 2.5.3, axe rule `label-content-name-mismatch`, reported by the axe journey on `/admin`): the accessible names did not contain the visible labels. "Mark trusted" was named "Mark <reference> as a trusted lender" and is now "Mark trusted for <reference>"; "Remove mark" was named "Remove the trusted lender mark from <reference>" and is now "Remove mark for trusted lender <reference>". Each name now starts with its visible label and still names the lender. `tests/unit/admin-views.test.ts`, `tests/unit/admin-views-states.test.ts` and `tests/e2e/clerk/admin.spec.ts` use the new names. The other buttons on `/admin` already match: "Remove" is named "Remove listing <tool> by <reference>", and "Confirm remove" and "Cancel" have no separate name.
 - README Route A step 3: `LENDLOOP_CONVEX_SITE_URL` is set in the n8n process environment and in the environment of the live check command, not in `.env.local`. The `.env.example` header now says it lists names only and where real values go.
-- TASK-DOCS: the clean checkout reproduction result, the REQ-040-AC3 row and the Clerk lines are brought up to date. The Docker route stays marked not run.
+- TASK-DOCS: the clean checkout reproduction result, the REQ-040-AC3 row and the Clerk lines are brought up to date. The Docker route was marked not run at that point; it was verified later on `14f359a` (see Out of scope and known limits).
 - README, the security note and the production note no longer say the Clerk journeys cannot run; they say the journeys were extended, what they need, and that these documents claim no result for them. The security note also says that the `+clerk_test` users must never be on the admin allowlist of a deployment others can reach, and how credentials are kept out of what a failed run leaves behind (trace, video and screenshot off, `PLAYWRIGHT_NO_COPY_PROMPT=1`, no locator assertions in `signInAs` while credentials are on the sign-in form, and `test-results` deleted after every run).
 
 ## Out of scope and known limits
@@ -82,7 +82,7 @@ This follow-up removes the tracked guidance files, rewords code and test comment
 - Declined and returned requests and removed listings stay in the deployment, as they do for real users.
 - The admin page has no list of delivery failures (that list exists only as an admin query), so no browser test covers it.
 - The test titles that say "simultaneous" in `tests/dispatch/callback.test.ts` and `tests/automation/idempotency.test.ts` run in turn too; they are outside this follow-up's list and are unchanged.
-- The Docker route is still not run.
+- The Docker route (Route B) was verified later on a Linux Docker host (Docker 29.9.2, Docker Compose v5.6.1) on `14f359a`: ports 5678 and 3000 bound to `127.0.0.1` only, and all three workflow imports succeeded.
 
 ## Tests and evidence
 
@@ -114,4 +114,4 @@ New and changed tests:
 - A manual screen reader pass on the signed-in pages.
 - If a list of delivery failures is added to the admin page, add it to the admin journey.
 - Rename the "simultaneous" test titles the same way, if wanted.
-- Run the Docker route once on a host with Docker.
+- Done: the Docker route was run on a Linux Docker host on `14f359a`.

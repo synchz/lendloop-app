@@ -131,7 +131,7 @@ The daily overdue workflow ran in local n8n 2.50.20 against the local Convex, wi
 
 Not observed: the 09:00 UTC firing itself. The committed schedule is checked in the tests and by the validator only.
 
-Verified locally against n8n 2.50.20: a delivery sent by the Convex dispatcher itself, static data persistence across an n8n restart, and the rebinding of the error workflow link after an import through the editor. The Docker Compose route (Route B) was not run.
+Verified locally against n8n 2.50.20: a delivery sent by the Convex dispatcher itself, static data persistence across an n8n restart, and the rebinding of the error workflow link after an import through the editor. The Docker Compose route (Route B) was verified on a Linux Docker host (Docker 29.9.2, Docker Compose v5.6.1) on `14f359a`: n8n 2.50.20 and the web app started, ports `5678` and `3000` were bound to `127.0.0.1` only, and all three workflow imports succeeded once `/healthz/readiness` returned 200.
 
 Two changes were made to the overdue workflow after the review of `729fe66`, and they have not been run live: an item whose stored record is `final` is now counted as failed (not as a duplicate), and only a 409 with the code `CALLBACK_STATE_CONFLICT` is a benign conflict on a reminder write-back; any other 409 is counted as failed.
 
@@ -184,7 +184,7 @@ Do not select the handler as the error workflow of itself or of anything it star
 
 **Setup, from nothing.** There is no n8n credential to create. The setup is: (1) set the environment of the n8n process (see [Required n8n settings](#required-n8n-settings); values from your shell or secret store, names in `.env.example`); (2) start n8n and create the owner account right away (with `N8N_LISTEN_ADDRESS` and `N8N_HOST` set to `127.0.0.1`); (3) import the error handler, then the two others; (4) confirm the **Error workflow** setting of the two others is **LendLoop error handler**; (5) activate all three; (6) restart n8n if you activated from the CLI; (7) run `npm run validate:workflows` and, with the same `LENDLOOP_WEBHOOK_SECRET` and `LENDLOOP_CONVEX_SITE_URL` in the command's environment, `npm run test:integration:live`.
 
-**In the Docker Compose route** (written, **not run**; see the README) the same commands run inside the container, with the exports mounted at `/workflows`:
+**In the Docker Compose route** (verified on `14f359a`; see the README) the same commands run inside the container, with the exports mounted at `/workflows`. Wait for `http://127.0.0.1:5678/healthz/readiness` to return 200 first, because the first boot runs database migrations:
 
 ```bash
 docker compose exec n8n n8n import:workflow --input=/workflows/error-handler.json
@@ -274,5 +274,5 @@ These need a real n8n and are recorded with the exact n8n version:
 4. Run the overdue workflow by hand and by its schedule at 09:00 UTC, with several pages, and run it again on the same UTC day; confirm one reminder record per loan and day. Done by hand on n8n 2.50.20 with a temporary every-minute schedule (runs 218 and 219, see above): two pages, then a same-day rerun with no new row. The 09:00 UTC firing was not observed.
 5. Make a run fail (for example a wrong secret on the Convex side) and confirm the failure report in Convex has only ids and a stable code, and that no secret, signature, payload or address appears in the n8n execution data or logs. The first half was done on head `729fe66`: the stored failure report (`automationFailures`) for the valid event of the live check holds the event id, the class `permanent` and the stable code `WRITEBACK_REJECTED`, and nothing else. **Not done:** the second half, a look through the n8n execution data and logs.
 6. The error text that the Error Trigger delivers for an error thrown in a Code node is the message followed by ` [line N]` in n8n 2.50.20 (seen in the live check: `WRITEBACK_REJECTED evt_borrow_request_created_livef5108a976a0d [line 11]`), and the sanitizer reads exactly that. After the fix the live check was run again on head `729fe66`, and the stored failure report (`automationFailures`) has error code `WRITEBACK_REJECTED`, class `permanent` and the event id, not `WORKFLOW_ERROR` and `fail_<execution id>`. Repeat this when the n8n version changes.
-7. Confirm static data is kept across an n8n restart. Done on local Convex and n8n 2.50.20 on `c0dbcec`. Still not observed: the 09:00 UTC firing itself. Not run: Docker Compose Route B.
+7. Confirm static data is kept across an n8n restart. Done on local Convex and n8n 2.50.20 on `c0dbcec`. Still not observed: the 09:00 UTC firing itself. Docker Compose Route B was verified separately on `14f359a`.
 8. After a run that ends as failed (for example the event of the live check), confirm in the n8n database that the static data of `LendLoopNotify01` holds the event and its mock record, and that the same event sent again is answered `duplicate` with no second mock record.
