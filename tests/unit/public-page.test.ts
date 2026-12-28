@@ -46,11 +46,19 @@ describe("REQ-003-AC1: public page", () => {
 });
 
 describe("REQ-003-AC2: link follows the configured sign-in path", () => {
-  it("uses NEXT_PUBLIC_CLERK_SIGN_IN_URL when it is a same-site path", () => {
+  it("uses NEXT_PUBLIC_CLERK_SIGN_IN_URL when it is a path below /sign-in", () => {
+    clearClerkEnv();
+    vi.stubEnv("NEXT_PUBLIC_CLERK_SIGN_IN_URL", "/sign-in/start");
+    const html = renderToStaticMarkup(createElement(HomePage));
+    expect(html).toContain('href="/sign-in/start"');
+  });
+
+  it("falls back to /sign-in for a same-site path outside /sign-in", () => {
     clearClerkEnv();
     vi.stubEnv("NEXT_PUBLIC_CLERK_SIGN_IN_URL", "/welcome/sign-in");
     const html = renderToStaticMarkup(createElement(HomePage));
-    expect(html).toContain('href="/welcome/sign-in"');
+    expect(html).toContain('href="/sign-in"');
+    expect(html).not.toContain("/welcome/");
   });
 
   it("ignores an off-site sign-in URL", () => {

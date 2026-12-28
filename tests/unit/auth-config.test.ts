@@ -84,9 +84,29 @@ describe("REQ-003-AC2: configured sign-in path", () => {
     expect(resolveSignInPath("   ")).toBe("/sign-in");
   });
 
-  it("uses a configured same-site path", () => {
-    expect(resolveSignInPath("/welcome/sign-in")).toBe("/welcome/sign-in");
-    expect(resolveSignInPath("  /welcome/sign-in ")).toBe("/welcome/sign-in");
+  it("accepts /sign-in and paths below it", () => {
+    expect(resolveSignInPath("/sign-in")).toBe("/sign-in");
+    expect(resolveSignInPath("  /sign-in ")).toBe("/sign-in");
+    expect(resolveSignInPath("/sign-in/")).toBe("/sign-in/");
+    expect(resolveSignInPath("/sign-in/factor-one")).toBe("/sign-in/factor-one");
+    expect(resolveSignInPath("/sign-in/a/b")).toBe("/sign-in/a/b");
+  });
+
+  it("falls back for a same-site path that is not /sign-in or below it", () => {
+    for (const value of [
+      "/welcome/sign-in",
+      "  /welcome/sign-in ",
+      "/account/sign-in",
+      "/sign-in-help",
+      "/sign-ins",
+      "/sign-inx/a",
+      "/Sign-In",
+      "/SIGN-IN/a",
+      "/",
+      "/login",
+    ]) {
+      expect(resolveSignInPath(value), value).toBe("/sign-in");
+    }
   });
 
   it("rejects absolute URLs, protocol-relative URLs and backslashes", () => {

@@ -49,13 +49,21 @@ describe("REQ-010-AC1: protected shell redirects visitors without a session", ()
     expect(mocks.auth).not.toHaveBeenCalled();
   });
 
-  it("follows the configured same-site sign-in path", async () => {
+  it("follows a configured path below /sign-in", async () => {
+    setKeys("present");
+    vi.stubEnv("NEXT_PUBLIC_CLERK_SIGN_IN_URL", "/sign-in/start");
+    mocks.auth.mockResolvedValue({ userId: null });
+    await expect(AppLayout({ children: null })).rejects.toThrow(
+      "NEXT_REDIRECT:/sign-in/start",
+    );
+  });
+
+  it("falls back to /sign-in for a same-site path outside /sign-in", async () => {
     setKeys("present");
     vi.stubEnv("NEXT_PUBLIC_CLERK_SIGN_IN_URL", "/welcome/sign-in");
     mocks.auth.mockResolvedValue({ userId: null });
-    await expect(AppLayout({ children: null })).rejects.toThrow(
-      "NEXT_REDIRECT:/welcome/sign-in",
-    );
+    await expect(AppLayout({ children: null })).rejects.toThrow("NEXT_REDIRECT:/sign-in");
+    expect(mocks.redirect).toHaveBeenCalledWith("/sign-in");
   });
 
   it("renders the shell for a signed-in user", async () => {

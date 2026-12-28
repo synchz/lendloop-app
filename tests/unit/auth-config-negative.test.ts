@@ -136,7 +136,29 @@ describe("REQ-003-AC2: sign-in path open redirects (negative)", () => {
     }
   });
 
-  it("keeps a plain same-site path unchanged", () => {
-    expect(resolveSignInPath("/account/sign-in")).toBe("/account/sign-in");
+  it("keeps /sign-in and a path below it unchanged", () => {
+    expect(resolveSignInPath("/sign-in")).toBe("/sign-in");
+    expect(resolveSignInPath("/sign-in/factor-one")).toBe("/sign-in/factor-one");
+  });
+
+  it("falls back for a plain same-site path outside /sign-in", () => {
+    expect(resolveSignInPath("/account/sign-in")).toBe("/sign-in");
+    expect(resolveSignInPath("/welcome/sign-in")).toBe("/sign-in");
+  });
+
+  it("falls back when dot segments or encoded separators could leave /sign-in", () => {
+    for (const value of [
+      "/sign-in/../dashboard",
+      "/sign-in/..",
+      "/sign-in/./x",
+      "/sign-in/%2e%2e/dashboard",
+      "/sign-in/%2E%2E/dashboard",
+      "/sign-in/%2e%2e%2fdashboard",
+      "/sign-in/%5C..%5Cdashboard",
+      "/sign-in%2Fx",
+      "/sign-in%3Fx",
+    ]) {
+      expect(resolveSignInPath(value), value).toBe("/sign-in");
+    }
   });
 });

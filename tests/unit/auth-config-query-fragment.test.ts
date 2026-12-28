@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { isProtectedPath, resolveSignInPath } from "../../lib/auth-config";
+import {
+  isProtectedPath,
+  resolveSignInFormPath,
+  resolveSignInPath,
+} from "../../lib/auth-config";
 
 /*
  * Regression: a query string or fragment must not make a protected path look
@@ -66,17 +70,57 @@ describe("REQ-003-AC2: sign-in path with query or fragment (regression)", () => 
     }
   });
 
-  it("keeps an unprotected path that carries a query or fragment", () => {
+  it("keeps a /sign-in path that carries a query or fragment", () => {
+    for (const value of [
+      "/sign-in?x=1",
+      "/sign-in#x",
+      "/sign-in?next=/dashboard",
+      "/sign-in#/dashboard",
+      "/sign-in/factor-one?x=1",
+      "/sign-in/factor-one#x",
+    ]) {
+      expect(resolveSignInPath(value), value).toBe(value);
+    }
+  });
+
+  it("falls back when the path before the query or fragment is not under /sign-in", () => {
     for (const value of [
       "/account/sign-in?x=1",
       "/account/sign-in#x",
       "/account/sign-in?next=/dashboard",
       "/account/sign-in#/dashboard",
       "/account/sign-in%3Fnext=/dashboard",
+      "/welcome/sign-in?x=1",
       "/dashboard-info?x=1",
       "/dashboardx#y",
+      "/sign-in-help?x=1",
+      "/sign-in%3Fnext=/dashboard",
+      "/sign-in%23x",
     ]) {
-      expect(resolveSignInPath(value), value).toBe(value);
+      expect(resolveSignInPath(value), value).toBe("/sign-in");
+    }
+  });
+
+  it("passes only the path part to the sign-in form", () => {
+    const cases: Array<[string | undefined, string]> = [
+      [undefined, "/sign-in"],
+      ["", "/sign-in"],
+      ["/sign-in", "/sign-in"],
+      ["/sign-in?x=1", "/sign-in"],
+      ["/sign-in#x", "/sign-in"],
+      ["/sign-in?next=/dashboard", "/sign-in"],
+      ["/sign-in#/dashboard", "/sign-in"],
+      ["/sign-in/factor-one?x=1#y", "/sign-in/factor-one"],
+      ["/sign-in/factor-one", "/sign-in/factor-one"],
+      ["/welcome/sign-in?x=1", "/sign-in"],
+      ["/dashboard?x=1", "/sign-in"],
+      ["https://elsewhere.example/sign-in?x=1", "/sign-in"],
+      ["//elsewhere.example?x=1", "/sign-in"],
+    ];
+    for (const [value, expected] of cases) {
+      const result = resolveSignInFormPath(value);
+      expect(result, String(value)).toBe(expected);
+      expect(/[?#]/.test(result), String(value)).toBe(false);
     }
   });
 

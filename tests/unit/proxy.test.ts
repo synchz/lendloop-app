@@ -37,10 +37,16 @@ describe("REQ-010-AC1: proxy without Clerk keys", () => {
     }
   });
 
-  it("redirects to the configured same-site sign-in path", async () => {
+  it("redirects to a configured path below /sign-in", async () => {
+    vi.stubEnv("NEXT_PUBLIC_CLERK_SIGN_IN_URL", "/sign-in/start");
+    const response = await run("/dashboard");
+    expect(response.headers.get("location")).toBe("http://localhost:3000/sign-in/start");
+  });
+
+  it("falls back to /sign-in for a same-site path outside /sign-in", async () => {
     vi.stubEnv("NEXT_PUBLIC_CLERK_SIGN_IN_URL", "/welcome/sign-in");
     const response = await run("/dashboard");
-    expect(response.headers.get("location")).toBe("http://localhost:3000/welcome/sign-in");
+    expect(response.headers.get("location")).toBe("http://localhost:3000/sign-in");
   });
 
   it("never redirects off-site, whatever the sign-in setting says", async () => {

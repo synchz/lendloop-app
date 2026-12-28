@@ -67,10 +67,30 @@ function pathWithoutQueryOrFragment(value: string): string {
 }
 
 /**
- * The sign-in page path. Only a same-site absolute path is accepted, so a
- * setting can never send visitors to another site. Anything else, including a
- * path that would loop through a protected route (with or without a query or
- * fragment), falls back to /sign-in.
+ * True when the path part is exactly /sign-in or below it. The check is on the
+ * path as written, so "/sign-in%2Fx" or "/sign-ins" do not count. Dot segments
+ * and backslashes (also percent-encoded) are refused because a browser could
+ * resolve them to a path outside /sign-in.
+ */
+function isSignInRoutePath(value: string): boolean {
+  const cut = value.search(/[?#]/);
+  const written = cut === -1 ? value : value.slice(0, cut);
+  if (written !== DEFAULT_SIGN_IN_PATH && !written.startsWith(`${DEFAULT_SIGN_IN_PATH}/`)) {
+    return false;
+  }
+  const decoded = pathWithoutQueryOrFragment(value);
+  if (decoded.includes("\\") || hasControlCharacter(decoded)) return false;
+  return !decoded.split("/").some((segment) => segment === "." || segment === "..");
+}
+
+/**
+ * The sign-in page path. The only sign-in route is /sign-in and the paths
+ * below it, so a configured value is accepted only when its path part is
+ * exactly /sign-in or starts with /sign-in/. Anything else falls back to
+ * /sign-in: other same-site paths, full URLs, protocol-relative values,
+ * backslashes, control characters and a protected path (with or without a
+ * query or fragment, which would loop). A query or fragment on an accepted
+ * value is kept; use resolveSignInFormPath where only the path is wanted.
  */
 export function resolveSignInPath(configured: string | undefined): string {
   const value = (configured ?? "").trim();
@@ -80,7 +100,15 @@ export function resolveSignInPath(configured: string | undefined): string {
     return DEFAULT_SIGN_IN_PATH;
   }
   if (isProtectedPath(pathWithoutQueryOrFragment(value))) return DEFAULT_SIGN_IN_PATH;
+  if (!isSignInRoutePath(value)) return DEFAULT_SIGN_IN_PATH;
   return value;
+}
+
+/** The sign-in path for the sign-in form: the resolved path without query or fragment. */
+export function resolveSignInFormPath(configured: string | undefined): string {
+  const resolved = resolveSignInPath(configured);
+  const cut = resolved.search(/[?#]/);
+  return cut === -1 ? resolved : resolved.slice(0, cut);
 }
 
 export type AccessDecision = "allow" | "sign-in";

@@ -96,6 +96,8 @@ describe("REQ-003-AC2: the redirect target never leaves the site", () => {
       "javascript:alert(1)",
       "/dashboard",
       "/%64ashboard",
+      "/welcome/sign-in",
+      "/sign-in/../dashboard",
     ]) {
       vi.stubEnv("NEXT_PUBLIC_CLERK_SIGN_IN_URL", setting);
       const response = await run("/dashboard");
@@ -104,7 +106,7 @@ describe("REQ-003-AC2: the redirect target never leaves the site", () => {
   });
 
   it("always redirects to the request origin", async () => {
-    vi.stubEnv("NEXT_PUBLIC_CLERK_SIGN_IN_URL", "/welcome/sign-in");
+    vi.stubEnv("NEXT_PUBLIC_CLERK_SIGN_IN_URL", "/sign-in/start");
     const location = (await run("/dashboard")).headers.get("location") ?? "";
     expect(new URL(location).origin).toBe(ORIGIN);
   });

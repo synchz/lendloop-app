@@ -19,6 +19,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     </html>
   );
 
-  // Without keys the provider would throw, so the public page renders without it.
+  // Without keys the provider would throw, so the page renders without it. The
+  // public page is prerendered, so for that page this choice is made once at
+  // build time, from the keys present during the build. It uses no Clerk
+  // components. Routes rendered per request make the same choice on each request.
   return isClerkConfigured(process.env) ? <ClerkProvider>{page}</ClerkProvider> : page;
 }

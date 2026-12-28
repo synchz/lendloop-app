@@ -73,10 +73,30 @@ describe("REQ-003-AC2 and REQ-003-AC3: configured sign-in flow", () => {
     });
   });
 
-  it("uses a configured same-site path for the form", () => {
+  it("uses a configured path below /sign-in for the form", () => {
+    vi.stubEnv("NEXT_PUBLIC_CLERK_SIGN_IN_URL", "/sign-in/start");
+    renderToStaticMarkup(createElement(SignInPage));
+    expect(mocks.signIn.mock.calls[0]?.[0]).toMatchObject({ path: "/sign-in/start" });
+  });
+
+  it("passes only the path part, without query or fragment, to the form", () => {
+    for (const [setting, expected] of [
+      ["/sign-in?x=1", "/sign-in"],
+      ["/sign-in#x", "/sign-in"],
+      ["/sign-in/start?x=1#y", "/sign-in/start"],
+    ] as const) {
+      mocks.signIn.mockClear();
+      vi.stubEnv("NEXT_PUBLIC_CLERK_SIGN_IN_URL", setting);
+      renderToStaticMarkup(createElement(SignInPage));
+      const props = mocks.signIn.mock.calls[0]?.[0] as { path: string };
+      expect(props.path, setting).toBe(expected);
+    }
+  });
+
+  it("falls back to /sign-in for a same-site path outside /sign-in", () => {
     vi.stubEnv("NEXT_PUBLIC_CLERK_SIGN_IN_URL", "/welcome/sign-in");
     renderToStaticMarkup(createElement(SignInPage));
-    expect(mocks.signIn.mock.calls[0]?.[0]).toMatchObject({ path: "/welcome/sign-in" });
+    expect(mocks.signIn.mock.calls[0]?.[0]).toMatchObject({ path: "/sign-in" });
   });
 
   it("never passes an off-site or protected path to the form", () => {
