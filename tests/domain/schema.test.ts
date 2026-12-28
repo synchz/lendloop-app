@@ -324,7 +324,8 @@ describe("REQ-023-AC1: notificationOutbox table", () => {
     };
   }
 
-  it("reserves the outbox shape without a payload field", () => {
+  it("holds the outbox shape with an optional strict payload (REQ-030-AC1)", () => {
+    expect(schema.tables.notificationOutbox.validator.fields.payload.isOptional).toBe("optional");
     expect(Object.keys(schema.tables.notificationOutbox.validator.fields).sort()).toEqual([
       "attemptCount",
       "createdAt",
@@ -337,6 +338,7 @@ describe("REQ-023-AC1: notificationOutbox table", () => {
       "leaseOwner",
       "leaseToken",
       "nextAttemptAt",
+      "payload",
       "providerRef",
       "status",
       "updatedAt",
@@ -377,7 +379,7 @@ describe("REQ-023-AC1: notificationOutbox table", () => {
     ["a non-numeric lease expiry", { leaseExpiresAt: "soon" }],
     ["a missing dedupe key", { dedupeKey: undefined }],
     ["a non-numeric attempt count", { attemptCount: "0" }],
-    ["a payload field", { payload: { kind: "created" } }],
+    ["a payload outside the event contract", { payload: { kind: "created" } }],
     ["a string payload", { payload: "text" }],
   ])("rejects %s", async (_name, overrides) => {
     const t = makeTest();

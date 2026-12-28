@@ -5,6 +5,7 @@ import {
   borrowStatusValidator,
   categoryValidator,
   conditionValidator,
+  outboxPayloadValidator,
   outboxStatusValidator,
   toolStatusValidator,
 } from "./lib/validators";
@@ -62,14 +63,17 @@ export default defineSchema({
     .index("by_status_endDate", ["status", "endDate"]),
 
   // Durable outbox. An event is written in the same mutation as the state
-  // change that causes it; a signed endpoint delivers it later. There is no
-  // payload field yet: the automation task defines the strict, allowlisted
-  // envelope, so no permissive shape is frozen here.
+  // change that causes it (convex/lib/outbox.ts); a signed endpoint delivers it
+  // later. payload is the strict, allowlisted envelope of docs/automation-contract.md.
+  // It is optional so rows written before it existed stay valid; every row the
+  // enqueue helper writes has one. It holds ids and request details only, no
+  // contact data.
   notificationOutbox: defineTable({
     eventId: v.string(),
     eventType: v.string(),
     entityId: v.string(),
     dedupeKey: v.string(),
+    payload: v.optional(outboxPayloadValidator),
     status: outboxStatusValidator,
     attemptCount: v.number(),
     nextAttemptAt: v.number(),

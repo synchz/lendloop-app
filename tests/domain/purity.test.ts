@@ -20,6 +20,7 @@ describe("convex/domain stays pure", () => {
       "catalog.ts",
       "dates.ts",
       "errors.ts",
+      "events.ts",
       "listing.ts",
       "stateMachine.ts",
       "text.ts",
