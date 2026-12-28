@@ -132,6 +132,27 @@ describe("request notification export", () => {
     expect(notify.connections["Respond refused"]).toBeUndefined();
   });
 
+  it("ends a failed run in a node after the delivery node, so the delivery node keeps its static data", () => {
+    // n8n 2.50.20 drops the static data changes of a Code node that throws. The delivery node finishes normally
+    // and returns a failure marker; "Fail if not written back" throws, so the run still ends as failed and the
+    // error workflow still reports it.
+    const delivery = nodeByName(notify, "Mock delivery and write-back");
+    const closing = nodeByName(notify, "Fail if not written back");
+    expect(delivery.type).toBe("n8n-nodes-base.code");
+    expect(closing.type).toBe("n8n-nodes-base.code");
+    expect(notify.connections["Mock delivery and write-back"].main).toHaveLength(1);
+    expect(notify.connections["Mock delivery and write-back"].main[0].map((target) => target.node)).toEqual([
+      "Fail if not written back",
+    ]);
+    // It is the last node, and it is the only node of this workflow that throws.
+    expect(notify.connections["Fail if not written back"]).toBeUndefined();
+    expect(delivery.parameters.jsCode as string).not.toMatch(/\bthrow\b/);
+    expect(closing.parameters.jsCode as string).toMatch(/throw new Error\(/);
+    for (const node of codeNodes(notify).filter((candidate) => candidate.name !== closing.name)) {
+      expect(node.parameters.jsCode as string).not.toMatch(/\bthrow\b/);
+    }
+  });
+
   it("answers a refusal with the stable code and the status the verification chose", () => {
     const refused = nodeByName(notify, "Respond refused").parameters;
     expect(refused.responseBody).toContain("$json.code");
@@ -198,7 +219,7 @@ describe("Code nodes", () => {
   );
 
   it("exist in every workflow", () => {
-    expect(nodes).toHaveLength(8);
+    expect(nodes).toHaveLength(9);
   });
 
   it.each(nodes)("%s compiles, never logs and never evaluates text", (_label, node) => {

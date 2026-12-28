@@ -2,6 +2,7 @@ import * as nodeCrypto from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import * as vm from "node:vm";
 
 import { canonicalizeJson } from "../../../convex/domain/canonicalJson";
 import { verifyAutomationRequest } from "../../../convex/lib/signatures";
@@ -138,6 +139,8 @@ export type RunOptions = {
   allowRequire?: string[];
   // false: the helper that reads binary data is not offered.
   binaryHelper?: boolean;
+  // true: run the node the way the n8n task runner does (see TASK_RUNNER_OVERRIDES).
+  taskRunner?: boolean;
 };
 
 export type RunResult = {
@@ -154,6 +157,35 @@ const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor as
 ) => (...args: unknown[]) => Promise<unknown>;
 
 const PARAMETERS = ["$input", "$env", "$getWorkflowStaticData", "$execution", "require", "Buffer", "setTimeout", "Date"];
+
+/*
+ * What the n8n JavaScript task runner runs before the code of every Code node.
+ * These statements are copied from what the runner does in n8n 2.50.20: they turn
+ * the prototype and property-definition functions into stubs. A node that relies
+ * on any of them works in plain Node and breaks inside n8n.
+ */
+export const TASK_RUNNER_OVERRIDES = [
+  "Object.getPrototypeOf = () => ({});",
+  "Reflect.getPrototypeOf = () => ({});",
+  "Object.setPrototypeOf = () => false;",
+  "Reflect.setPrototypeOf = () => false;",
+  "Object.defineProperty = () => ({});",
+  "Object.defineProperties = () => ({});",
+].join("\n");
+
+type NodeFunction = (...args: unknown[]) => Promise<unknown>;
+
+/**
+ * Compiles a Code node. With `taskRunner` the function lives in its own vm context
+ * (its own Object and Reflect), so the overrides apply to the node and never to
+ * the test process, and they are the first statements of the function body.
+ */
+export function compileNode(code: string, taskRunner = false): NodeFunction {
+  if (!taskRunner) return new AsyncFunction(...PARAMETERS, code);
+  const context = vm.createContext({});
+  const source = `(async function (${PARAMETERS.join(", ")}) {\n${TASK_RUNNER_OVERRIDES}\n${code}\n})`;
+  return vm.runInContext(source, context) as NodeFunction;
+}
 
 export function defaultEnv(secret: string): Record<string, string> {
   return { LENDLOOP_WEBHOOK_SECRET: secret, LENDLOOP_CONVEX_SITE_URL: CONVEX_URL };
@@ -208,7 +240,7 @@ export async function runCode(code: string, options: RunOptions = {}): Promise<R
   };
 
   const input = { first: () => items[0], all: () => items };
-  const fn = new AsyncFunction(...PARAMETERS, code);
+  const fn = compileNode(code, options.taskRunner === true);
   try {
     const output = (await fn.call(
       { helpers },

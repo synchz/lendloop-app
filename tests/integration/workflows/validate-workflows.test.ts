@@ -71,6 +71,15 @@ function codeNode(workflow: Workflow) {
   return node as unknown as { parameters: { jsCode: string } };
 }
 
+const DELIVERY = "Mock delivery and write-back";
+const CLOSING = "Fail if not written back";
+
+function codeNamed(workflow: Workflow, name: string) {
+  const node = workflow.nodes.find((candidate) => candidate.name === name);
+  if (!node) throw new Error(`no node named ${name}`);
+  return node as unknown as { parameters: { jsCode: string } };
+}
+
 function scheduleNode(workflow: Workflow) {
   const node = workflow.nodes.find((candidate) => candidate.type.endsWith("scheduleTrigger"));
   if (!node) throw new Error("no schedule node");
@@ -198,6 +207,46 @@ describe("validate:workflows fails, with a message, when", () => {
       "webhook",
     ],
     ["a connection points at a missing node", (files) => (files[NOTIFY_FILE].connections["Webhook"].main[0][0].node = "Ghost"), "connection"],
+    [
+      "the delivery node throws, which would lose its static data in n8n",
+      (files) => {
+        codeNamed(files[NOTIFY_FILE], DELIVERY).parameters.jsCode += "\nthrow new Error('X');";
+      },
+      "loses the static data",
+    ],
+    [
+      "the delivery node is missing",
+      (files) => {
+        const workflow = files[NOTIFY_FILE];
+        workflow.nodes = workflow.nodes.filter((node) => node.name !== DELIVERY);
+        delete workflow.connections["Respond accepted"];
+        delete workflow.connections[DELIVERY];
+      },
+      "delivery node",
+    ],
+    [
+      "the node that ends a failed run is missing",
+      (files) => {
+        const workflow = files[NOTIFY_FILE];
+        workflow.nodes = workflow.nodes.filter((node) => node.name !== CLOSING);
+        delete workflow.connections[DELIVERY];
+      },
+      "must be followed",
+    ],
+    [
+      "the delivery node is not connected to the node that ends a failed run",
+      (files) => {
+        delete files[NOTIFY_FILE].connections[DELIVERY];
+      },
+      "must be followed",
+    ],
+    [
+      "the node after the delivery node does not end a failed run",
+      (files) => {
+        codeNamed(files[NOTIFY_FILE], CLOSING).parameters.jsCode = "return $input.all();";
+      },
+      "must be followed",
+    ],
   ];
 
   it.each(cases)("%s", (_name, change, fragment) => {

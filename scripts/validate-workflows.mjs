@@ -11,7 +11,9 @@
  * value, a populated Authorization header, a signature value or a non-local URL
  * with credentials, if the webhook path differs from the contract, if the
  * schedule is not 09:00 UTC, if the error workflow links are missing or can
- * loop, or if a Code node does not compile. Problems name the file and the place
+ * loop, if the notification workflow's delivery node throws or is not followed by
+ * the node that ends a failed run (n8n 2.50.20 drops the static data changes of a
+ * Code node that throws), or if a Code node does not compile. Problems name the file and the place
  * in it, never the offending value.
  *
  * Live check (npm run test:integration:live). It needs a running local n8n with
@@ -33,6 +35,8 @@ const ERRORS_FILE = "error-handler.json";
 const FILES = [NOTIFY_FILE, OVERDUE_FILE, ERRORS_FILE];
 
 const WEBHOOK_PATH = "lendloop/v1/events";
+const DELIVERY_NODE = "Mock delivery and write-back";
+const CLOSING_NODE = "Fail if not written back";
 const SCHEDULE_CRON = "0 9 * * *";
 
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
@@ -203,6 +207,31 @@ function checkNotify(file, workflow, problems) {
   }
 }
 
+/*
+ * n8n 2.50.20 drops the static data changes of a Code node that throws, and the notification workflow keeps what it
+ * has delivered in static data. So the delivery node must finish normally and hand a failure marker on, and the node
+ * right after it must be the one that throws, so a failed run still ends as failed and reaches the error workflow.
+ */
+function checkDelivery(file, workflow, problems) {
+  const codeType = "n8n-nodes-base.code";
+  const delivery = workflow.nodes.find((node) => isObject(node) && node.name === DELIVERY_NODE && node.type === codeType);
+  if (!delivery || typeof delivery.parameters?.jsCode !== "string") {
+    problems.push(`${file}: the delivery node "${DELIVERY_NODE}" (a Code node) is missing`);
+    return;
+  }
+  if (/\bthrow\b/.test(delivery.parameters.jsCode)) {
+    problems.push(`${file}: "${DELIVERY_NODE}" throws, and n8n loses the static data changes of a Code node that throws; return a failure marker and throw in the next node`);
+  }
+  const outputs = workflow.connections[DELIVERY_NODE];
+  const targets = isObject(outputs) && Array.isArray(outputs.main) ? outputs.main.flat() : [];
+  const closing = targets
+    .map((target) => (isObject(target) ? workflow.nodes.find((node) => isObject(node) && node.name === target.node) : undefined))
+    .filter((node) => isObject(node) && node.type === codeType && typeof node.parameters?.jsCode === "string" && /\bthrow\b/.test(node.parameters.jsCode));
+  if (closing.length === 0) {
+    problems.push(`${file}: "${DELIVERY_NODE}" must be followed by a Code node that throws when the run failed ("${CLOSING_NODE}"), so the run still ends as failed`);
+  }
+}
+
 function checkOverdue(file, workflow, problems) {
   if (ofType(workflow, "n8n-nodes-base.webhook").length > 0) problems.push(`${file}: must not have a webhook node`);
   const schedules = ofType(workflow, "n8n-nodes-base.scheduleTrigger");
@@ -268,7 +297,10 @@ export function validateWorkflows(dir) {
     walk(file, parsed, "$", problems);
   }
 
-  if (loaded[NOTIFY_FILE]) checkNotify(NOTIFY_FILE, loaded[NOTIFY_FILE], problems);
+  if (loaded[NOTIFY_FILE]) {
+    checkNotify(NOTIFY_FILE, loaded[NOTIFY_FILE], problems);
+    checkDelivery(NOTIFY_FILE, loaded[NOTIFY_FILE], problems);
+  }
   if (loaded[OVERDUE_FILE]) checkOverdue(OVERDUE_FILE, loaded[OVERDUE_FILE], problems);
   if (loaded[ERRORS_FILE]) checkErrors(ERRORS_FILE, loaded[ERRORS_FILE], problems);
 
@@ -412,7 +444,8 @@ async function runLive(env) {
   await check("unknown event type is refused", () => send(eventOf((e) => (e.eventType = "borrow_request.deleted"))), 400, "code", "INVALID_PAYLOAD");
   await check("valid event is accepted", () => send(eventOf()), 200, "outcome", "accepted");
 
-  // The workflow remembers the key when its run ends; repeat until it answers with a duplicate.
+  // The workflow remembers the key when its run ends, also when the run ends as failed (the event above names a
+  // request Convex does not know, so its write-back is refused); repeat until it answers with a duplicate.
   let duplicate = { status: 0, body: null };
   for (let attempt = 0; attempt < 10; attempt += 1) {
     await sleep(1000);

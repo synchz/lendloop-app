@@ -512,6 +512,90 @@ describe("time budget and configuration", () => {
     expect(String(one.runId)).toMatch(/^7-[0-9a-z]+$/);
   });
 
+  /*
+   * n8n 2.50.20 drops the static data changes of a Code node that throws. The overdue workflow is safe because of
+   * two facts, which these tests pin: every throw of "Process page" happens before it touches static data (the
+   * items are never handled by a node that can still throw), and "Finish run" never touches static data. Every
+   * page that was handled ended normally in an earlier node run, so its records are kept.
+   */
+  describe("a node that throws has changed no static data", () => {
+    const seed = (): Json => ({
+      reminders: { [`k:old1:${DATE}`]: { at: NOW_MS, writeback: "done" } },
+      mockReminders: [{ reminderKey: `old1:${DATE}`, at: NOW_MS }],
+    });
+    const state = { runId: "1-x", page: 1, cursor: null };
+    const refused = (statusCode: number): HttpReply => ({ statusCode, body: { ok: false, code: "INVALID_PAYLOAD" } });
+    const answer = (body: unknown): HttpReply => ({ statusCode: 200, body });
+
+    const cases: Array<[string, Json, HttpReply | null, Record<string, string> | null, string]> = [
+      ["a query that Convex refuses", state, refused(400), null, "OVERDUE_QUERY_REJECTED"],
+      ["a query that runs out of tries", state, { statusCode: 503 }, null, "OVERDUE_QUERY_RETRIES_EXHAUSTED"],
+      ["an answer that is not the contract's", state, answer({ ok: true, schemaVersion: 2, reminderDateUtc: DATE, items: [], nextCursor: null }), null, "OVERDUE_RESPONSE_INVALID"],
+      [
+        "a cursor that comes back unchanged",
+        { runId: "1-x", page: 2, cursor: "c1" },
+        answer({ ok: true, schemaVersion: 1, reminderDateUtc: DATE, items: [entry(1)], nextCursor: "c1" }),
+        null,
+        "OVERDUE_CURSOR_REPEATED",
+      ],
+      ["a page past the limit", { runId: "1-x", page: 201, cursor: "c200" }, null, null, "OVERDUE_PAGE_LIMIT"],
+      ["a state it did not make", {}, null, null, "OVERDUE_STATE_INVALID"],
+      ["a missing configuration", state, null, {}, "AUTOMATION_NOT_CONFIGURED"],
+    ];
+
+    it.each(cases)("Process page, with %s, leaves the static data as it was", async (_name, input, reply, env, code) => {
+      const secret = randomSecret();
+      const staticData = seed();
+      const result = await runCode(PROCESS, {
+        items: [{ json: input }],
+        env: env ?? defaultEnv(secret),
+        staticData,
+        http: () => reply ?? { statusCode: 200, body: { ok: true } },
+      });
+      expect(result.error?.message.startsWith(code)).toBe(true);
+      expect(result.staticData).toEqual(seed());
+    });
+
+    it("Finish run, which ends a run as failed, never touches static data", async () => {
+      const staticData = seed();
+      const result = await runCode(FINISH, {
+        items: [{ json: { runId: "1-x", totals: { items: 3, sent: 1, failed: 1, invalid: 1, deferred: 1 } } }],
+        staticData,
+        env: defaultEnv(randomSecret()),
+      });
+      expect(result.error?.message).toBe("REMINDER_RUN_INCOMPLETE ovr-1-x");
+      expect(result.calls).toHaveLength(0);
+      expect(result.staticData).toEqual(seed());
+    });
+
+    it("keeps the records of the earlier pages when a later page fails, and the run still ends as failed", async () => {
+      const secret = randomSecret();
+      const pages: Page[] = [
+        { items: [entry(1), entry(2)], nextCursor: "c1" },
+        { items: [entry(3)], nextCursor: null },
+      ];
+      const run = await runWorkflow(secret, { pages, query: (_call, index) => (index >= 1 ? { statusCode: 503 } : null) });
+      expect(run.error?.message).toMatch(/^OVERDUE_QUERY_RETRIES_EXHAUSTED ovq-[A-Za-z0-9-]+-p2$/);
+      expect(run.pages).toBe(1);
+      expect(Object.keys(run.staticData.reminders as Json).sort()).toEqual([`k:req1:${DATE}`, `k:req2:${DATE}`]);
+      expect(Object.values(run.staticData.reminders as Record<string, { writeback: string }>).map((record) => record.writeback)).toEqual(["done", "done"]);
+      expect((run.staticData.mockReminders as unknown[]).length).toBe(2);
+    });
+
+    it("keeps every record of a run whose items failed: they are counted, the run ends as failed in the last node", async () => {
+      const secret = randomSecret();
+      const run = await runWorkflow(secret, {
+        pages: [{ items: [entry(1), entry(2)], nextCursor: null }],
+        writeback: (body) => (body.requestId === "req1" ? refused(404) : null),
+      });
+      expect(run.error?.message).toMatch(/^REMINDER_RUN_INCOMPLETE ovr-/);
+      const reminders = run.staticData.reminders as Record<string, { writeback: string }>;
+      expect(reminders[`k:req1:${DATE}`].writeback).toBe("final");
+      expect(reminders[`k:req2:${DATE}`].writeback).toBe("done");
+      expect((run.staticData.mockReminders as unknown[]).length).toBe(2);
+    });
+  });
+
   it("finishes cleanly with no items at all", async () => {
     const secret = randomSecret();
     const run = await runWorkflow(secret, { pages: [{ items: [], nextCursor: null }] });

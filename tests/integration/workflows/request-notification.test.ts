@@ -4,6 +4,7 @@ import { parseEventWriteback } from "../../../convex/domain/automationContract";
 import {
   API,
   CONVEX_URL,
+  ERRORS_FILE,
   NOTIFY_FILE,
   NOW_S,
   EVENT_TYPES,
@@ -24,6 +25,7 @@ import {
   type HttpCall,
   type HttpReply,
   type Json,
+  type RunResult,
   type WebhookInput,
 } from "./support";
 
@@ -35,6 +37,8 @@ import {
 const workflow = loadWorkflow(NOTIFY_FILE);
 const VERIFY = codeOf(workflow, "Verify request");
 const DELIVER = codeOf(workflow, "Mock delivery and write-back");
+const FAIL = codeOf(workflow, "Fail if not written back");
+const SANITIZE = codeOf(loadWorkflow(ERRORS_FILE), "Sanitize failure");
 
 async function verify(input: WebhookInput, options: { secret?: string; staticData?: Json } = {}) {
   const secret = options.secret ?? input.secret;
@@ -360,15 +364,35 @@ describe("verification: de-duplication on the idempotency key", () => {
 });
 
 describe("mock delivery and signed write-back", () => {
-  async function deliver(secret: string, options: { items?: Json[]; http?: (index: number) => HttpReply; staticData?: Json } = {}) {
+  type DeliverOptions = {
+    items?: Json[];
+    http?: (index: number) => HttpReply;
+    staticData?: Json;
+    env?: Record<string, string>;
+    taskRunner?: boolean;
+  };
+
+  // The delivery node alone.
+  async function deliverRaw(secret: string, options: DeliverOptions = {}) {
     const items = (options.items ?? [acceptedJob().json]).map((json) => ({ json }));
     const reply = options.http;
     return runCode(DELIVER, {
       items,
-      env: defaultEnv(secret),
+      env: options.env ?? defaultEnv(secret),
       staticData: options.staticData,
       http: reply ? (_call: HttpCall, index: number) => reply(index) : undefined,
+      taskRunner: options.taskRunner,
     });
+  }
+
+  // The delivery node and then the node that ends a failed run, as the graph runs them. The delivery node
+  // must finish normally (n8n 2.50.20 drops the static data changes of a Code node that throws), so a failed
+  // run shows up as the error of the second node, with the static data the first node saved.
+  async function deliver(secret: string, options: DeliverOptions = {}): Promise<RunResult> {
+    const raw = await deliverRaw(secret, options);
+    if (raw.error) throw raw.error;
+    const closing = await runCode(FAIL, { items: raw.output ?? [] });
+    return { ...raw, output: closing.output, error: closing.error };
   }
 
   it("records a mock notification without contact data and reports sent, signed", async () => {
@@ -546,10 +570,10 @@ describe("mock delivery and signed write-back", () => {
   });
 
   it("fails visibly, and sends nothing, when the secret or the address is missing", async () => {
-    const result = await runCode(DELIVER, { items: [acceptedJob()], env: { LENDLOOP_WEBHOOK_SECRET: randomSecret() } });
+    const result = await deliver(randomSecret(), { env: { LENDLOOP_WEBHOOK_SECRET: randomSecret() } });
     expect(result.error?.message).toBe("AUTOMATION_NOT_CONFIGURED evt_borrow_request_created_k17abc");
     expect(result.calls).toHaveLength(0);
-    const noSecret = await runCode(DELIVER, { items: [acceptedJob()], env: { LENDLOOP_CONVEX_SITE_URL: CONVEX_URL } });
+    const noSecret = await deliver(randomSecret(), { env: { LENDLOOP_CONVEX_SITE_URL: CONVEX_URL } });
     expect(noSecret.error?.message).toMatch(/^AUTOMATION_NOT_CONFIGURED/);
     expect(noSecret.calls).toHaveLength(0);
   });
@@ -570,5 +594,142 @@ describe("mock delivery and signed write-back", () => {
     const old = { "k:old:1": { eventId: "e1", at: 1, writeback: "done" } };
     const result = await deliver(secret, { staticData: { events: old } });
     expect(Object.keys(result.staticData.events as Json)).toEqual(["k:borrow_request.created:k17abc"]);
+  });
+
+  /*
+   * n8n 2.50.20: the JavaScript task runner hands the changed static data back only when a Code node finishes
+   * normally. A node that throws loses its static data changes, so a failed run forgot the event and a repeat
+   * was delivered again. The delivery node therefore never throws: it returns a failure marker, and the next
+   * node, "Fail if not written back", throws the same error text, so the run still ends as failed.
+   */
+  describe("a failed run: the delivery node returns a marker, the next node ends the run", () => {
+    const EVENT_ID = "evt_borrow_request_created_k17abc";
+    const KEY = "k:borrow_request.created:k17abc";
+    const refused = (statusCode: number, code: string) => () => ({ statusCode, body: { ok: false, code } }) as HttpReply;
+
+    // What the saved static data must hold after the delivery node: a write-back state, "forgotten" (the event is
+    // not remembered, so a redelivery is processed again) or "untouched" (nothing was stored).
+    const cases: Array<[string, () => DeliverOptions, string, string]> = [
+      ["write-back refused (404)", () => ({ http: refused(404, "EVENT_NOT_FOUND") }), "WRITEBACK_REJECTED", "final"],
+      ["write-back conflict (409)", () => ({ http: refused(409, "CALLBACK_STATE_CONFLICT") }), "WRITEBACK_CONFLICT", "final"],
+      ["write-back retries exhausted (503)", () => ({ http: () => ({ statusCode: 503 }) }), "WRITEBACK_RETRIES_EXHAUSTED", "pending"],
+      ["mock delivery failed", () => ({ staticData: { mock: Object.freeze([]) } }), "MOCK_DELIVERY_FAILED", "forgotten"],
+      [
+        "not configured",
+        () => ({ env: { LENDLOOP_CONVEX_SITE_URL: CONVEX_URL } }),
+        "AUTOMATION_NOT_CONFIGURED",
+        "untouched",
+      ],
+    ];
+
+    it.each(cases)("%s: finishes normally with the marker and keeps what it saved", async (_name, options, code, state) => {
+      const raw = await deliverRaw(randomSecret(), options());
+      expect(raw.error).toBeNull();
+      const json = firstJson(raw);
+      expect(json.failure).toEqual({ code, eventId: EVENT_ID });
+      if (state === "untouched") {
+        expect(json).toEqual({ failure: { code, eventId: EVENT_ID } });
+        expect(raw.staticData).toEqual({});
+      } else if (state === "forgotten") {
+        expect(raw.staticData.events).toEqual({});
+      } else {
+        const events = raw.staticData.events as Record<string, { writeback: string }>;
+        expect(Object.keys(events)).toEqual([KEY]);
+        expect(events[KEY].writeback).toBe(state);
+        expect((raw.staticData.mock as unknown[]).length).toBe(1);
+      }
+    });
+
+    it.each(cases)("%s: the next node throws the same code and event id, and the sanitizer reads it", async (_name, options, code) => {
+      const raw = await deliverRaw(randomSecret(), options());
+      const closing = await runCode(FAIL, { items: raw.output ?? [] });
+      expect(closing.output).toBeNull();
+      expect(closing.error?.message).toBe(`${code} ${EVENT_ID}`);
+
+      const sanitized = firstJson(
+        await runCode(SANITIZE, {
+          items: [{ json: { workflow: { id: "LendLoopNotify01" }, execution: { id: "1234", error: { message: closing.error?.message } } } }],
+        }),
+      );
+      expect(sanitized).toMatchObject({ errorCode: code, eventId: EVENT_ID, workflowId: "LendLoopNotify01" });
+    });
+
+    it("keeps the event after a refused write-back, so the same event is a duplicate and is not delivered twice", async () => {
+      const secret = randomSecret();
+      const raw = await deliverRaw(secret, { http: refused(404, "EVENT_NOT_FOUND") });
+      // The saved memory is what Verify request reads for the repeat.
+      const again = await runCode(VERIFY, {
+        items: [webhookItem({ secret })],
+        env: defaultEnv(secret),
+        staticData: raw.staticData,
+      });
+      expect(firstJson(again)).toMatchObject({ accepted: true, status: 200, outcome: "duplicate", action: "none" });
+    });
+
+    it("works the same under the task runner's replaced functions", async () => {
+      const raw = await deliverRaw(randomSecret(), { http: refused(404, "EVENT_NOT_FOUND"), taskRunner: true });
+      expect(raw.error).toBeNull();
+      expect(JSON.parse(JSON.stringify(firstJson(raw).failure))).toEqual({ code: "WRITEBACK_REJECTED", eventId: EVENT_ID });
+      const closing = await runCode(FAIL, { items: raw.output ?? [], taskRunner: true });
+      expect(closing.error?.message).toBe(`WRITEBACK_REJECTED ${EVENT_ID}`);
+    });
+
+    it("marks each job, goes on with the next one, and the run ends with the first failure", async () => {
+      const approved = {
+        eventId: "evt_borrow_request_approved_k17abc",
+        eventType: "borrow_request.approved",
+        recipientRole: "borrower",
+        idempotencyKey: "borrow_request.approved:k17abc",
+      };
+      const raw = await deliverRaw(randomSecret(), {
+        items: [acceptedJob().json, acceptedJob({ event: approved }).json],
+        http: (index) => (index === 0 ? { statusCode: 404, body: { ok: false, code: "EVENT_NOT_FOUND" } } : { statusCode: 200, body: { ok: true } }),
+      });
+      expect(raw.error).toBeNull();
+      expect(raw.calls).toHaveLength(2);
+      expect(raw.output?.map((item) => item.json.failure)).toEqual([{ code: "WRITEBACK_REJECTED", eventId: EVENT_ID }, undefined]);
+      // Both events are remembered, the failed one and the one after it. `.sort()` puts "approved" before "created".
+      expect(Object.keys(raw.staticData.events as Json).sort()).toEqual(["k:borrow_request.approved:k17abc", KEY]);
+      const closing = await runCode(FAIL, { items: raw.output ?? [] });
+      expect(closing.error?.message).toBe(`WRITEBACK_REJECTED ${EVENT_ID}`);
+    });
+
+    it("adds no marker to a run that went well, and the next node hands the result on unchanged", async () => {
+      const raw = await deliverRaw(randomSecret());
+      expect(raw.error).toBeNull();
+      expect(Object.keys(firstJson(raw)).sort()).toEqual(["attempts", "eventId", "outcome", "writeback"]);
+      const closing = await runCode(FAIL, { items: raw.output ?? [] });
+      expect(closing.error).toBeNull();
+      expect(closing.output).toEqual(raw.output);
+      expect((await runCode(FAIL, { items: [] })).output).toEqual([]);
+    });
+
+    it("the next node sends nothing and never touches static data", async () => {
+      const seed = { events: { [KEY]: { eventId: EVENT_ID, at: 1, writeback: "final" } }, mock: [{ eventId: EVENT_ID, at: 1 }] };
+      const staticData = structuredClone(seed);
+      const closing = await runCode(FAIL, {
+        items: [{ json: { failure: { code: "WRITEBACK_REJECTED", eventId: EVENT_ID } } }],
+        staticData,
+        env: defaultEnv(randomSecret()),
+      });
+      expect(closing.error?.message).toBe(`WRITEBACK_REJECTED ${EVENT_ID}`);
+      expect(closing.calls).toHaveLength(0);
+      expect(closing.staticData).toEqual(seed);
+    });
+
+    it("the next node copies nothing but a code of the stable shape and an id of the sanitizer's shape", async () => {
+      const message = async (failure: unknown) =>
+        (await runCode(FAIL, { items: [{ json: { failure, detail: "Cordless drill" } }] })).error?.message;
+      expect(await message({ code: "WRITEBACK_REJECTED" })).toBe("WRITEBACK_REJECTED");
+      expect(await message({ code: "WRITEBACK_REJECTED", eventId: "a b/../c" })).toBe("WRITEBACK_REJECTED");
+      expect(await message({ code: "not a stable code", eventId: EVENT_ID })).toBe(`WORKFLOW_ERROR ${EVENT_ID}`);
+      expect(await message({ code: 5, eventId: 7 })).toBe("WORKFLOW_ERROR");
+      expect(await message(true)).toBe("WORKFLOW_ERROR");
+    });
+
+    it("the delivery node source never throws; the closing node does", () => {
+      expect(DELIVER).not.toMatch(/\bthrow\b/);
+      expect(FAIL).toMatch(/throw new Error\(/);
+    });
   });
 });

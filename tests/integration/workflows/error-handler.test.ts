@@ -146,6 +146,105 @@ describe("sanitizing a failure", () => {
     expect(out).toMatchObject({ errorCode: "WORKFLOW_ERROR", failureClass: "unknown", eventId: "fail_1234" });
   });
 
+  /*
+   * n8n 2.50.20 appends " [line N]" to the message of an error thrown in a Code node, so the Error Trigger
+   * delivered "WRITEBACK_REJECTED evt_borrow_request_created_livef5108a976a0d [line 11]" (found in the live check).
+   * That exact suffix is accepted and dropped; anything else around the code and the id still falls back.
+   */
+  describe("the line suffix that n8n 2.50.20 appends to the message of an error thrown in a Code node", () => {
+    const LIVE_EVENT_ID = "evt_borrow_request_created_livef5108a976a0d";
+
+    it("reads the code and keeps the event id, and does not copy the suffix", async () => {
+      const out = await sanitize(`WRITEBACK_REJECTED ${LIVE_EVENT_ID} [line 11]`);
+      expect(out).toEqual({
+        eventId: LIVE_EVENT_ID,
+        idempotencyKey: "fail:1234:LendLoopNotify01",
+        failureClass: "permanent",
+        errorCode: "WRITEBACK_REJECTED",
+        workflowId: "LendLoopNotify01",
+        executionId: "1234",
+        correlationId: "wf-LendLoopNotify01-ex-1234",
+      });
+      const text = JSON.stringify(out);
+      expect(text).not.toContain("line");
+      expect(text).not.toContain("[");
+    });
+
+    it("reads a code that has the suffix and no id, with the id of the failure's own shape", async () => {
+      expect(await sanitize("WRITEBACK_REJECTED [line 11]")).toMatchObject({
+        errorCode: "WRITEBACK_REJECTED",
+        failureClass: "permanent",
+        eventId: "fail_1234",
+      });
+    });
+
+    it.each([
+      ["WRITEBACK_RETRIES_EXHAUSTED", "transient"],
+      ["WRITEBACK_CONFLICT", "permanent"],
+      ["MOCK_DELIVERY_FAILED", "permanent"],
+      ["AUTOMATION_NOT_CONFIGURED", "permanent"],
+      ["OVERDUE_QUERY_RETRIES_EXHAUSTED", "transient"],
+      ["REMINDER_RUN_INCOMPLETE", "unknown"],
+    ])("reads %s with an id and the suffix, class %s", async (code, failureClass) => {
+      expect(await sanitize(`${code} evt_x_1 [line 4]`)).toMatchObject({ errorCode: code, failureClass, eventId: "evt_x_1" });
+    });
+
+    it.each(["[line 0]", "[line 7]", "[line 123456]"])("accepts any run of digits: %s", async (suffix) => {
+      expect(await sanitize(`WRITEBACK_CONFLICT evt_x_1 ${suffix}`)).toMatchObject({
+        errorCode: "WRITEBACK_CONFLICT",
+        eventId: "evt_x_1",
+      });
+    });
+
+    it("reads it the same under the task runner's replaced functions", async () => {
+      const out = firstJson(
+        await runCode(SANITIZE, { items: [trigger(`WRITEBACK_REJECTED ${LIVE_EVENT_ID} [line 11]`)], taskRunner: true }),
+      );
+      expect(out).toMatchObject({ errorCode: "WRITEBACK_REJECTED", failureClass: "permanent", eventId: LIVE_EVENT_ID });
+    });
+
+    it("produces a report Convex's failure parser accepts", async () => {
+      const out = await sanitize(`WRITEBACK_REJECTED ${LIVE_EVENT_ID} [line 11]`);
+      expect(parseFailureReport({ schemaVersion: 1, ...out }).ok).toBe(true);
+    });
+
+    // Any other text next to the suffix is still not one of ours.
+    it.each([
+      `WRITEBACK_REJECTED ${LIVE_EVENT_ID} [line 11] and more text`,
+      `WRITEBACK_REJECTED ${LIVE_EVENT_ID} [line 11] secret=abc`,
+      `WRITEBACK_REJECTED ${LIVE_EVENT_ID} [line 11] [line 12]`,
+      `WRITEBACK_REJECTED ${LIVE_EVENT_ID} [line 11][line 12]`,
+      `WRITEBACK_REJECTED ${LIVE_EVENT_ID} [line 11]\nplanted-description`,
+      `WRITEBACK_REJECTED ${LIVE_EVENT_ID} [line 11]]`,
+      `WRITEBACK_REJECTED ${LIVE_EVENT_ID} extra [line 11]`,
+      `WRITEBACK_REJECTED ${LIVE_EVENT_ID} [line 11`,
+      `WRITEBACK_REJECTED ${LIVE_EVENT_ID} [line ]`,
+      `WRITEBACK_REJECTED ${LIVE_EVENT_ID} [line 1a]`,
+      `WRITEBACK_REJECTED ${LIVE_EVENT_ID} [line -1]`,
+      `WRITEBACK_REJECTED ${LIVE_EVENT_ID} [line 1.5]`,
+      `WRITEBACK_REJECTED ${LIVE_EVENT_ID} [line  11]`,
+      `WRITEBACK_REJECTED ${LIVE_EVENT_ID} [LINE 11]`,
+      `WRITEBACK_REJECTED ${LIVE_EVENT_ID} [lines 11]`,
+      `WRITEBACK_REJECTED ${LIVE_EVENT_ID}  [line 11]`,
+      `WRITEBACK_REJECTED ${LIVE_EVENT_ID}[line 11]`,
+      `WRITEBACK_REJECTED[line 11]`,
+      `WRITEBACK_REJECTED [line 11] ${LIVE_EVENT_ID}`,
+      `[line 11] WRITEBACK_REJECTED ${LIVE_EVENT_ID}`,
+      `WRITEBACK_REJECTED line 11`,
+      `WRITEBACK_REJECTED ${LIVE_EVENT_ID} line 11`,
+      `WRITEBACK_REJECTED ${LIVE_EVENT_ID} (line 11)`,
+      `UNKNOWN_CODE ${LIVE_EVENT_ID} [line 11]`,
+      `Cannot read properties of undefined (reading 'x') [line 11]`,
+      "[line 11]",
+    ])("still reports WORKFLOW_ERROR, class unknown, for %j", async (message) => {
+      const out = await sanitize(message);
+      expect(out).toMatchObject({ errorCode: "WORKFLOW_ERROR", failureClass: "unknown", eventId: "fail_1234" });
+      const text = JSON.stringify(out);
+      expect(text).not.toContain(LIVE_EVENT_ID);
+      expect(text).not.toContain("planted-description");
+    });
+  });
+
   it("falls back to safe values when the trigger data is missing or odd", async () => {
     const empty = firstJson(await runCode(SANITIZE, { items: [{ json: {} }] }));
     expect(empty).toMatchObject({ errorCode: "WORKFLOW_ERROR", failureClass: "unknown", eventId: "fail_unknown" });

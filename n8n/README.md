@@ -20,13 +20,14 @@ The ids are fixed strings so the links between the workflows are in the files (s
 Webhook (POST /webhook/lendloop/v1/events)
   -> Verify request (Code)
   -> Accepted? (If)
-       yes -> Respond accepted (200) -> Mock delivery and write-back (Code)
+       yes -> Respond accepted (200) -> Mock delivery and write-back (Code) -> Fail if not written back (Code)
        no  -> Respond refused (the status and code from the check)
 ```
 
 - **Verify request** runs before anything else and has no side effect. In the order the contract fixes: the secret is configured; media type; body at most 16384 bytes; header formats and signature version; body is valid UTF-8; `X-LendLoop-Timestamp` within plus or minus 300 seconds; the HMAC-SHA-256 signature, compared in constant time, over `v1\n<timestamp>\n<event id>\nPOST\n/webhook/lendloop/v1/events\n<canonical JSON>`; the body is already canonical JSON; the body's `eventId` equals `X-LendLoop-Event-Id`; the body is the event schema (`schemaVersion` 1, the four event types, no unlisted key, recipient role and request status that match the event type, and an idempotency key and event id derived from the type and request id). A refusal is `{ "ok": false, "code": "<CODE>" }` with the status Convex uses for the same code, and nothing is delivered or stored.
 - **Respond accepted** answers `200 { "ok": true, "outcome": "accepted" }`, or `"duplicate"` for an event that was already handled. It runs only after verification passed.
-- **Mock delivery and write-back** records one mock notification (recipient role, event type, event id; no contact data, nothing is sent), remembers the event's idempotency key, then sends the signed write-back `POST /api/automation/v1/events/writeback` with `outcome` `sent`, or `failed` with `errorCode` `MOCK_DELIVERY_FAILED`. The command key is `wb:<event id>:<outcome>`, so every retry sends the same body.
+- **Mock delivery and write-back** records one mock notification (recipient role, event type, event id; no contact data, nothing is sent), remembers the event's idempotency key, then sends the signed write-back `POST /api/automation/v1/events/writeback` with `outcome` `sent`, or `failed` with `errorCode` `MOCK_DELIVERY_FAILED`. The command key is `wb:<event id>:<outcome>`, so every retry sends the same body. This node **always finishes normally**. When the run must fail it returns the item with a failure marker, `failure: { code, eventId }`, instead of raising the error (see [Static data and failed runs](#static-data-and-failed-runs-found-in-the-live-check)).
+- **Fail if not written back** is the last node. It passes the items on when none carries a marker. When one does, it ends the run as failed with the error text `<CODE> <event id>` (the stable code of the marker, then the event id; a code or id of another shape is not copied, and the code becomes `WORKFLOW_ERROR`). The error workflow reads exactly that shape. The node reads no static data and sends nothing.
 
 ### Daily overdue
 
@@ -42,6 +43,7 @@ Every day 09:00 UTC (Schedule Trigger, cron "0 9 * * *", workflow timezone UTC)
 - The write-back is `POST /api/automation/v1/reminders/writeback` `{ schemaVersion, eventId, idempotencyKey: reminderKey, requestId, reminderDateUtc, outcome, errorCode? }`. Its `eventId` is derived from the reminder key (`rem_<requestId>_<date>`), so a repeat of it is the same body and Convex replays the stored result.
 - **More pages?** follows `nextCursor` until it is `null`. A short or empty page that still carries a cursor is not the end. A cursor that comes back unchanged stops the run (`OVERDUE_CURSOR_REPEATED`), and so does a run of more than 200 pages.
 - **Finish run** ends the run as failed (`REMINDER_RUN_INCOMPLETE`) if any item failed, was invalid or was left undone for lack of time, so the error workflow reports it.
+- **Static data and the nodes that stop the run.** Every stop of **Process page** (`OVERDUE_STATE_INVALID`, `OVERDUE_PAGE_LIMIT`, `AUTOMATION_NOT_CONFIGURED`, `OVERDUE_QUERY_REJECTED`, `OVERDUE_QUERY_RETRIES_EXHAUSTED`, `OVERDUE_RESPONSE_INVALID`, `OVERDUE_CURSOR_REPEATED`) happens before the node reads or changes static data. After that point the node does not stop: a failed item is only counted. **Finish run** never touches static data. So nothing that was recorded is lost when a run ends as failed: the reminder records of the pages that were handled were returned by node runs that finished normally. This needs no extra node, and tests pin it (see [Static data and failed runs](#static-data-and-failed-runs-found-in-the-live-check)).
 
 ### Error handler
 
@@ -49,7 +51,7 @@ Every day 09:00 UTC (Schedule Trigger, cron "0 9 * * *", workflow timezone UTC)
 Error Trigger -> Sanitize failure -> Report failure -> Stop if not reported
 ```
 
-- **Sanitize failure** keeps workflow id, execution id, the event id if the failure named one, a failure class (`transient`, `permanent`, `unknown`), a stable error code and a correlation id. It drops headers, signatures, payloads, messages, stack traces, urls and addresses. The error message is read only if it is exactly one of the workflow's own codes (optionally followed by one id); any other message becomes `WORKFLOW_ERROR` with class `unknown`.
+- **Sanitize failure** keeps workflow id, execution id, the event id if the failure named one, a failure class (`transient`, `permanent`, `unknown`), a stable error code and a correlation id. It drops headers, signatures, payloads, messages, stack traces, urls and addresses. The error message is read only if it is exactly one of the workflow's own codes, optionally followed by one id, optionally followed by the suffix that n8n 2.50.20 appends to an error thrown in a Code node (a space, `[line `, digits, `]`, for example `WRITEBACK_REJECTED evt_x_1 [line 11]`). The suffix is dropped and never copied. Any other text, before, between or after these parts, makes the message `WORKFLOW_ERROR` with class `unknown`. Only the stable code and the id are copied.
 - **Report failure** sends one signed `POST /api/automation/v1/failures`. It never throws and does not retry.
 - **Stop if not reported** ends the run quietly after a report, and fails the run (`REPORT_FAILED`) if there was none, so the problem stays visible in n8n.
 - **Loop guard.** The error workflow has no error workflow of its own, no node that starts a workflow, and its only trigger is the Error Trigger. A failure in it starts nothing.
@@ -73,6 +75,45 @@ The Code nodes read the secret and the Convex address from n8n environment varia
 Setting `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` lets every Code node on that n8n read every environment variable. Use an n8n instance for LendLoop alone, and pass it only the variables it needs. Secret values go in the environment or a secret store of the host; never in the exports, in `.env.example` or in the repository. The variable names are in `.env.example`.
 
 **No n8n credentials are used.** The exports hold no credential references, because Code nodes cannot read n8n credentials and the signature is computed in the node. Required credential setup is therefore the environment above, and nothing else.
+
+### How the Code nodes run in n8n 2
+
+n8n 2 runs Code nodes in a JavaScript task runner. Before the code of each node, the runner replaces `Object.getPrototypeOf`, `Reflect.getPrototypeOf`, `Object.setPrototypeOf`, `Reflect.setPrototypeOf`, `Object.defineProperty` and `Object.defineProperties` with stubs (the first two return `{}`, the next two `false`, the last two `{}`). Code that asks for a prototype or defines a property gets a wrong answer without an error.
+
+The Code nodes here therefore must not call those functions, or `Error.captureStackTrace` and `Error.prepareStackTrace`. The shared block decides whether an object is plain from its `Object.prototype.toString` tag and from the getter of `Object.prototype.__proto__`, which the runner leaves alone. The first version used `Object.getPrototypeOf` for this; inside n8n every object then failed the check, so every signed request was refused with `INVALID_PAYLOAD` and every outgoing signature failed with `SIGNING_FAILED`, while the same code worked in plain Node. The tests run each node inside a `node:vm` context with the six replacements applied first, and a test scans the nodes for the names above. When changing a Code node, keep the shared block identical in all four nodes that carry it.
+
+### Static data and failed runs (found in the live check)
+
+**What happened.** After the task runner fix, the live check against local n8n 2.50.20 and a local anonymous Convex passed 8 of 9 scenarios, among them "valid event is accepted" (`200`, `accepted`). One failed: "the same event again is a duplicate, with no second delivery" (the repeat was not answered as a duplicate within 10 seconds). The valid event of the live check names a request that Convex does not know. n8n accepts it, Convex refuses the write-back (`404 EVENT_NOT_FOUND`), the delivery node ended the run with `WRITEBACK_REJECTED <event id>`, the error workflow ran and Convex stored a failure report (with error code `WORKFLOW_ERROR`, not `WRITEBACK_REJECTED`: the sanitizer accepted only a message that is exactly a code and an id, and the message n8n handed to the error workflow was not of that shape; found later and fixed, see [The error text n8n hands to the error workflow](#the-error-text-n8n-hands-to-the-error-workflow-found-in-the-live-check)). The report itself is intended. But the static data of `LendLoopNotify01` stayed empty, so the repeat was treated as a new event and delivered again (a second mock record).
+
+**Cause.** The task runner returns the changed static data to n8n only when the Code node finishes normally. When the node ends with an error, **the static data changes of that node are lost in n8n 2.50.20.** The delivery node remembered the event in static data and then ended the run by throwing, for every failed run: `WRITEBACK_REJECTED`, `WRITEBACK_CONFLICT`, `WRITEBACK_RETRIES_EXHAUSTED`, `MOCK_DELIVERY_FAILED`, `AUTOMATION_NOT_CONFIGURED`. So a failed run forgot its event. The same event sent again after a run that ended well was answered `duplicate` (the coordinator checked this with a signed event whose outbox row exists in Convex: first `accepted`, then `duplicate`, static data holding the event with the write-back done and one mock record). The offline tests ran the node in plain Node, where a throwing node keeps what it changed in the object it was given, so they could not show this.
+
+**Fix.**
+
+1. **Mock delivery and write-back** never throws. It does all its work, keeps its static data, and returns one item per event. An item of a failed event carries `failure: { code, eventId }` (a stable code and the event id). With the secret or the address missing it returns the marker for the first event, and has stored nothing.
+2. The new last node, **Fail if not written back**, throws `<CODE> <event id>` for the first item that carries a marker, so the run still ends as failed and the error workflow still reports it. The error text keeps the exact shape the sanitizer reads, so the report carries the stable code and the event id.
+3. The static check fails if the delivery node throws, or if the node after it is not a Code node that throws (a test per case).
+4. The daily overdue workflow was checked the same way. Its static data is changed only after every stop of **Process page**, and **Finish run** never touches it, so no record is lost. Tests pin both facts (every throwing path of Process page leaves the static data unchanged; the records of earlier pages are kept when a later page fails; Finish run leaves static data unchanged). No node was added there.
+
+**Shown by a live run.** The fix rests on this: the static data that the delivery node returned is saved when the run ends, although a later node throws. The live check after the fix shows it: the repeat of the valid event, whose run ends as failed, is answered `duplicate` (see the results below). Manual check 8 below, a look into the n8n database, has not been done.
+
+**Live results** (n8n 2.50.20, local anonymous Convex deployed from commit 3895966):
+
+- Before the static data fix: 8 of 9 scenarios passed (bad signature, stale timestamp, future timestamp, mismatched event id, changed body, schema version 2, unknown event type, valid event accepted). The repeat of the valid event failed as described.
+- After the static data fix: `npm run test:integration:live` passed **9 of 9** scenarios. In that run the stored report for the valid event still had error code `WORKFLOW_ERROR`, failure class `unknown` and event id `fail_149` (see the next section).
+- After the sanitizer fix: to be recorded by whoever runs `npm run test:integration:live` again. The scenarios do not read the stored report, so also look at the failure row in Convex (`automationFailures`): it must now carry `WRITEBACK_REJECTED`, class `permanent` and the event id of the valid event.
+
+### The error text n8n hands to the error workflow (found in the live check)
+
+**What happened.** With the static data fix in place, all 9 live scenarios passed, but the failure report stored in Convex for the valid event (`automationFailures`) had error code `WORKFLOW_ERROR`, failure class `unknown` and event id `fail_149`. It should have been `WRITEBACK_REJECTED`, class `permanent` and the event id. The report was stored and nothing leaked; it was only less useful than intended.
+
+**Cause.** The execution data of the error workflow showed the message of the Error Trigger as `WRITEBACK_REJECTED evt_borrow_request_created_livef5108a976a0d [line 11]`. **n8n 2.50.20 appends ` [line N]` to the message of an error thrown in a Code node.** "Sanitize failure" accepted only an exact code, optionally followed by one id. The suffix made the message not of that shape, so it fell back to `WORKFLOW_ERROR`. The offline tests handed the sanitizer the bare message, so they could not show it.
+
+**Fix.** "Sanitize failure" now accepts the known code, optionally one id, and then optionally exactly one suffix: a space, `[line `, one or more digits, `]`. The suffix is dropped. The rule that only a stable code and an id are copied is unchanged, and any other text (before, between or after) still gives `WORKFLOW_ERROR` with class `unknown`.
+
+**Tests** (`tests/integration/workflows/error-handler.test.ts`): the live message gives code, class and event id, and nothing of the suffix in the output; a code with the suffix and no id; six codes with an id and the suffix; several digit counts; the same under the task runner's replaced functions; a report that Convex's parser accepts; and 26 messages that stay `WORKFLOW_ERROR` (text after the suffix, a second suffix, a malformed suffix such as a missing digit, a letter, a sign, a changed case, an extra space or no space, a suffix before the code or the id, a suffix without a code, an unknown code with the suffix).
+
+**Open.** The suffix is what n8n 2.50.20 does. Another n8n version may word it differently; such a message would again become `WORKFLOW_ERROR` (fail closed), and the stable code would not be lost from the failing run itself, only from its report.
 
 ## Webhook and endpoints
 
@@ -105,7 +146,7 @@ n8n export:workflow --id=LendLoopNotify01   --pretty --output=n8n/workflows/requ
 n8n export:workflow --id=LendLoopOverdue1   --pretty --output=n8n/workflows/daily-overdue.json
 ```
 
-An export from n8n carries more than the committed files hold. Before committing it, remove `meta` (it holds an identifier derived from the instance), `staticData` (the remembered keys) and `pinData`, and set `active` to `false`. Then run `npm run validate:workflows`: it fails on a secret-looking value, a populated Authorization header, a signature value, a URL with credentials for a non-local host, pinned or static data, a changed webhook path, a schedule that is not 09:00 UTC, a missing or looping error workflow link, and a Code node that does not compile.
+An export from n8n carries more than the committed files hold. Before committing it, remove `meta` (it holds an identifier derived from the instance), `staticData` (the remembered keys) and `pinData`, and set `active` to `false`. Then run `npm run validate:workflows`: it fails on a secret-looking value, a populated Authorization header, a signature value, a URL with credentials for a non-local host, pinned or static data, a changed webhook path, a schedule that is not 09:00 UTC, a missing or looping error workflow link, a delivery node that throws or is not followed by a Code node that throws (the failed-run rule above), and a Code node that does not compile.
 
 ## Linking the error workflow
 
@@ -149,7 +190,7 @@ Limits of this memory, which are n8n's:
 - Static data is saved **when an execution ends**, and only for production executions (an active workflow), not for manual runs. A crash before the end loses that run's entries.
 - It is **not safe for concurrent executions**. Two identical events that arrive at the same moment can both be processed. Convex still records one outcome per event (write-backs are idempotent) and one reminder per loan and day, so the effect is a second mock record, not a second recorded outcome.
 - It survives a restart only if n8n keeps its database (by default a file in the n8n user folder). A fresh database forgets everything; Convex's receipts still make the write-backs safe.
-- Whether changes made in an execution that then fails are saved depends on n8n and is one of the manual checks below.
+- **The static data changes of a Code node that throws are lost in n8n 2.50.20.** The task runner returns them only when the node finishes normally. That is why the delivery node does not throw (see [Static data and failed runs](#static-data-and-failed-runs-found-in-the-live-check)). That n8n saves, at the end of a run that fails in a later node, the static data that an earlier node returned is shown by the live check (the repeat of a failed event is answered `duplicate`); looking into the n8n database is manual check 8.
 
 Convex is where uniqueness is enforced (outbox key, receipts, one reminder per loan and day). The memory in n8n only avoids repeating mock work.
 
@@ -162,19 +203,20 @@ The workflows set `saveDataSuccessExecution` to `none` for all three, and `saveD
 | Command | What it covers |
 | --- | --- |
 | `npm run validate:workflows` | The static check above. Exits non-zero on any problem. |
-| `npm run test:integration` | Parses the exports, runs the Code node sources in Node with a mocked n8n context (signature valid, bad, stale, future, mismatched event id, changed body; canonical JSON against `tests/integration/contracts/golden-vectors.json`; sanitizing; retry classification; the 409 rule; paging; reruns), and runs the validator against broken copies. |
+| `npm run test:integration` | Parses the exports, runs the Code node sources in Node with a mocked n8n context (signature valid, bad, stale, future, mismatched event id, changed body; canonical JSON against `tests/integration/contracts/golden-vectors.json`; sanitizing; retry classification; the 409 rule; paging; reruns), runs the same nodes again inside a `node:vm` context with the task runner's replaced functions (valid event, mismatched event id, schema version 2, signed write-back, query and failure report, duplicate), and runs the validator against broken copies. |
 | `npm run test:integration:live` | Needs a running local n8n with the three workflows imported and active, and `LENDLOOP_WEBHOOK_SECRET` and `LENDLOOP_CONVEX_SITE_URL` set for n8n and for the command. `LENDLOOP_LIVE_N8N_URL` is the n8n address (default `http://127.0.0.1:5678`, loopback only). It sends signed requests to the webhook: eight refusals (bad signature, stale and future timestamp, mismatched event id, changed body, other schema version, unknown event type) and one valid event, then repeats it until the answer is `duplicate`. If a prerequisite is missing it prints which one and exits with 1; it never skips. |
 
-The valid event of the live check names a request that Convex does not know. n8n accepts it, and its write-back is refused by Convex with `EVENT_NOT_FOUND` (404). That exercises the final-4xx path and the error workflow, so a failure report for it appears in Convex.
+The valid event of the live check names a request that Convex does not know. n8n accepts it, and its write-back is refused by Convex with `EVENT_NOT_FOUND` (404). That exercises the final-4xx path and the error workflow, so a failure report for it appears in Convex, with error code `WRITEBACK_REJECTED` and the event id (see [The error text n8n hands to the error workflow](#the-error-text-n8n-hands-to-the-error-workflow-found-in-the-live-check)). The repeat of that event must still be answered `duplicate`: the run ends as failed, and the event stays remembered (see [Static data and failed runs](#static-data-and-failed-runs-found-in-the-live-check)).
 
 ### Manual checks that no automated test covers
 
 These need a real n8n and are recorded with the exact n8n version:
 
 1. Import the three files, export them again and compare (ids, `settings.errorWorkflow`, nodes unchanged).
-2. In n8n, confirm that `$env`, `require('crypto')`, `Buffer`, `this.helpers.httpRequest` (with `returnFullResponse`, `ignoreHttpStatusErrors`, `disableFollowRedirect`) and `$getWorkflowStaticData` work in a Code node with the settings above, and that the raw body is available from the webhook's binary data.
+2. In n8n, confirm that `$env`, `require('crypto')`, `Buffer`, `this.helpers.httpRequest` (with `returnFullResponse`, `ignoreHttpStatusErrors`, `disableFollowRedirect`) and `$getWorkflowStaticData` work in a Code node with the settings above, and that the raw body is available from the webhook's binary data. The live check also shows that an object body is parsed and signed inside the task runner (see [How the Code nodes run in n8n 2](#how-the-code-nodes-run-in-n8n-2)).
 3. Send the valid and the refused requests through the webhook (the live check does this), then a signed event for a real outbox row from Convex.
 4. Run the overdue workflow by hand and by its schedule at 09:00 UTC, with several pages, and run it again on the same UTC day; confirm one reminder record per loan and day.
 5. Make a run fail (for example a wrong secret on the Convex side) and confirm the failure report in Convex has only ids and a stable code, and that no secret, signature, payload or address appears in the n8n execution data or logs.
-6. Confirm the shape of the error text that the Error Trigger delivers for an error thrown in a Code node, because the sanitizer reads only an exact code.
+6. The error text that the Error Trigger delivers for an error thrown in a Code node is the message followed by ` [line N]` in n8n 2.50.20 (seen in the live check: `WRITEBACK_REJECTED evt_borrow_request_created_livef5108a976a0d [line 11]`), and the sanitizer reads exactly that. After the fix, run the live check once more and confirm that the stored failure report (`automationFailures`) has error code `WRITEBACK_REJECTED`, class `permanent` and the event id, not `WORKFLOW_ERROR` and `fail_<execution id>`. Repeat this when the n8n version changes.
 7. Confirm static data is kept across an n8n restart.
+8. After a run that ends as failed (for example the event of the live check), confirm in the n8n database that the static data of `LendLoopNotify01` holds the event and its mock record, and that the same event sent again is answered `duplicate` with no second mock record.
