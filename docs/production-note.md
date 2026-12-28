@@ -6,7 +6,7 @@ This note separates what the take-home delivers today from what would be needed 
 
 - Runs locally: Next.js dev server, a local Convex deployment, a local n8n 2.50.20, and optionally a Clerk development instance. All on free or self-hosted tiers, no paid dependency.
 - Notification and reminder delivery is a **mock**: a record in n8n's static data. Nothing reaches a person. There is no contact lookup.
-- Real Clerk sign-in journeys run against a Clerk development instance with synthetic test users; they were extended to the signed-in flows. This note records no result for them and does not claim they passed.
+- Real Clerk sign-in journeys run against a Clerk development instance with synthetic test users; they were extended to the signed-in flows. They passed 21 of 21 on `bc01eb2`; later commits change documentation only.
 - The Docker Compose reviewer route is written and **not run**.
 - The 09:00 UTC schedule firing has not been observed; it was exercised by hand.
 - Convex enforces every rule and keeps every uniqueness guarantee; n8n only sends and reports back.
@@ -37,7 +37,7 @@ This note separates what the take-home delivers today from what would be needed 
 ### Delivery
 
 - Replace the mock with a real channel through a new signed contact lookup that returns only the one destination needed, and give that channel its own idempotency key at the provider. Delivery is at least once today, not exactly once.
-- n8n answers `200` before the delivery. For a real channel, answer after delivery or bind the write-back to a delivery attempt (an open decision).
+- n8n answers `200` before the delivery. For a real channel, answer after delivery or bind the write-back to a delivery attempt (an accepted v1 limitation and production prerequisite).
 - Add a catch-up for a missed 09:00 UTC run (a second trigger or a check on start); today a down day is skipped.
 - Decide how an exhausted event is replayed in the product. Today an operator recovers one by editing its outbox row in the Convex dashboard (see below).
 - **Email bounce handling and provider rate limits.** If the channel is email, handle bounces and complaints (stop sending to an address that bounces, and record it), and respect the provider's sending limits with a queue and backoff, so a burst of reminders does not get the account throttled or blocked.

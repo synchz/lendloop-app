@@ -45,7 +45,7 @@ All commands from the repository root.
    Then open the editor (`http://127.0.0.1:5678`), check each of the two main workflows names **LendLoop error handler** under Settings, then activate all three. Details, recovery and the rebinding steps are in [n8n/README.md](n8n/README.md).
 7. **Run the app.** `npm run dev`, then open `http://localhost:3000`.
 
-Sign-in note: the real Clerk sign-in journeys (`npm run test:e2e:clerk`) run against a Clerk development instance with three synthetic test users. They were extended to cover listings, a two-user request, approval, decline and return, the admin page, sign-out, the keyboard and axe on the signed-in pages; **this README records no result for them and does not claim they passed.** The script refuses live Clerk keys (it names the setting, never the value). On a new device Clerk asks for an email verification code after the password; for test addresses of a development instance (`+clerk_test`) the journeys type Clerk's documented fixed test code. The signed-out pages, the redirects of protected routes and the accessibility checks of the signed-out pages have been run (see [Tests and checks](#tests-and-checks)).
+Sign-in note: the real Clerk sign-in journeys (`npm run test:e2e:clerk`) run against a Clerk development instance with three synthetic test users. They were extended to cover listings, a two-user request, approval, decline and return, the admin page, sign-out, the keyboard and axe on the signed-in pages; they passed 21 of 21 on `bc01eb2` (see the recorded results below); later commits change documentation only. The script refuses live Clerk keys (it names the setting, never the value). On a new device Clerk asks for an email verification code after the password; for test addresses of a development instance (`+clerk_test`) the journeys type Clerk's documented fixed test code. The signed-out pages, the redirects of protected routes and the accessibility checks of the signed-out pages have been run (see [Tests and checks](#tests-and-checks)).
 
 ## Route B: Docker Compose for reviewers (written, **not run**)
 
@@ -124,22 +124,22 @@ The n8n process settings are set in the environment of the n8n process and are l
 | `npm run test:integration:live` | Signed requests to a running local n8n: seven refusals, one valid event, then the repeat answered `duplicate` | local n8n 2.50.20 with the three workflows active; `LENDLOOP_WEBHOOK_SECRET` and `LENDLOOP_CONVEX_SITE_URL` in n8n and in the command's environment; local Convex. Exits 1 and names the missing prerequisite; never skips |
 | `npm run test:e2e` | Browser journeys that need no sign-in | Chrome; builds and starts the app on a free port with every Clerk and Convex setting forced empty |
 | `npm run test:a11y` | axe-core (WCAG 2.0 and 2.1 A and AA), labels, focus, live status | Chrome; builds the app |
-| `npm run test:e2e:clerk` | Real Clerk sign-in journeys: sign-in, navigation, the `/admin` refusal, skip links, 360 px; listings (add, browse, filter, edit, remove); two users (request, approve, decline, return, both scoped views); the admin lists and the trusted-lender mark; sign-out; keyboard and axe on the signed-in pages | Clerk development instance, Convex deployment, three test users (names above). Exits 1 and names the missing settings, or the settings that hold a live Clerk key; never skips. No result is recorded here. |
+| `npm run test:e2e:clerk` | Real Clerk sign-in journeys: sign-in, navigation, the `/admin` refusal, skip links, 360 px; listings (add, browse, filter, edit, remove); two users (request, approve, decline, return, both scoped views); the admin lists and the trusted-lender mark; sign-out; keyboard and axe on the signed-in pages | Clerk development instance, Convex deployment, three test users (names above). Exits 1 and names the missing settings, or the settings that hold a live Clerk key; never skips. Passed 21 of 21 on `bc01eb2`; later commits change documentation only. |
 | `npm run build` | Production build | nothing |
 
 CI (`.github/workflows/ci.yml`) runs install, lint, typecheck, unit, Convex tests and build. It does not run the browser, live or Clerk checks.
 
 ### Recorded results
 
-Keyless gates verified: lint, typecheck, `test:unit` (5,723 tests across 129 files), `test:convex` (3,052 tests across 76 files), `test:integration` (2,084 tests across 21 files), `validate:workflows`, build, `test:e2e` (48 tests), `test:a11y` (25 tests) and `npm audit` (0 vulnerabilities).
+Keyless gates passed on the latest release commit (verified on `17197fc` and re-verified on the final main HEAD; only documentation changed after `bc01eb2`): lint, typecheck, `test:unit` (5,723 tests across 129 files), `test:convex` (3,052 tests across 76 files), `test:integration` (2,084 tests across 21 files), `validate:workflows`, build, `test:e2e` (48 tests), `test:a11y` (25 tests) and `npm audit` (0 vulnerabilities).
 
 Real Clerk and local Convex browser E2E (`npm run test:e2e:clerk`): 21 of 21 passed on `bc01eb2`. It covers the owner, borrower and admin journeys, real JWT issuer and audience verification, keyboard focus and automated WCAG A/AA checks. Later commits change documentation only.
 
-Live checks against local Convex and n8n 2.50.20, see [n8n/README.md](n8n/README.md):
+Live checks against local Convex and n8n 2.50.20 on `c0dbcec` (the 9 of 9 live integration check on `a602a6c`; code under `convex/` and `n8n/` has had no runtime change since), see [n8n/README.md](n8n/README.md):
 
 - Convex dispatcher to n8n delivery, and signed duplicate resends.
 - Worker crash lease recovery (120 s) and exponential backoff exhaustion after 5 attempts, with the failure inspected through `admin:listDeliveryFailures`.
-- The 09:00 UTC schedule and UTC timezone, static data persistence across an n8n restart, editor import with Error workflow rebinding, and a live 409 callback state conflict.
+- The imported, active workflow was confirmed to use `0 9 * * *` in UTC; the 09:00 UTC firing itself was not observed. Static data persistence across an n8n restart, editor import with Error workflow rebinding, and a live 409 callback state conflict.
 - The public loading state and the minimal `publicTools:list` response.
 
 ### Not run
@@ -158,6 +158,7 @@ Pending requests are limited so one account cannot flood another's incoming list
 
 - Admin lists, and the request lists, stop at 200 rows, newest first. The page says when a list is cut short. There is no paging.
 - n8n answers `200` before the mock delivery. If n8n stops between the answer and the write-back, Convex has the event as `sent` with no delivery record.
+- The event write-back is not bound to a delivery attempt: a late `failed` or `exhausted` callback about an earlier attempt can act on a later one in flight. This is an accepted v1 limitation and production prerequisite.
 - There is one 09:00 UTC trigger and no catch-up run. If n8n is down at 09:00 UTC that day's reminders are not sent later; the next day's run covers every loan overdue then.
 - Static data de-duplication in n8n is for the mock channel only. Delivery is at least once, not exactly once: Convex makes every outcome and reminder unique, but a real channel would need its own idempotency.
 - `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` lets every Code node on that n8n read its whole environment. Run an n8n for LendLoop alone.
