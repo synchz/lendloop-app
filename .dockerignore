@@ -1,0 +1,14 @@
+node_modules
+.next
+.git
+.github
+.convex
+.n8n
+.claude
+test-results
+playwright-report
+coverage
+*.log
+.env
+.env.*
+!.env.example

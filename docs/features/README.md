@@ -17,3 +17,4 @@ One note per task. Each note uses the same sections: Requirement, Use cases, Acc
 | TASK-OVERDUE | [Overdue selection, UTC day key and idempotent reminder write-back](TASK-OVERDUE.md) |
 | TASK-WORKFLOWS | [The three n8n workflows, their checks and their documentation](TASK-WORKFLOWS.md) |
 | TASK-QUALITY | [Browser journeys, accessibility checks and carry-forward fixes](TASK-QUALITY.md) |
+| TASK-DOCS | [README, architecture, security, production note, reviewer routes](TASK-DOCS.md) |

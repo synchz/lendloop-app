@@ -4,7 +4,7 @@
 
 - REQ-044: the critical browser journeys, responsive layout, keyboard use, focus, labels, contrast and live status messages are checked, with axe, and the checks that need real Clerk users are run only with real keys and test users, with no test bypass in the app.
 
-This task adds the browser tests for what works without a session, the accessibility checks, fixes found by them, and a set of fixes carried forward from earlier reviews. **It covers only part of REQ-044.** The journeys that need a signed-in session (a real user and a real admin) cannot be run until the owner supplies Clerk test keys and test users; they are written, wired to a script that refuses to start without them, and have **not been run**. Nothing in this task was run by its author: the author had no shell, and the coordinator runs the checks.
+This task adds the browser tests for what works without a session, the accessibility checks, fixes found by them, and a set of fixes carried forward from earlier reviews. **It covers only part of REQ-044.** The journeys that need a signed-in session (a real user and a real admin) cannot be run until the owner supplies Clerk test keys and test users; only a limited set is written (sign-in, navigation, the `/admin` refusal, skip links, 360 px and the admin list headings), wired to a script that refuses to start without the settings, and it has **not been run**. The author of this task had no shell; the coordinator ran the checks and the results are recorded below.
 
 ## Use cases
 
@@ -18,21 +18,21 @@ This task adds the browser tests for what works without a session, the accessibi
 
 ## Acceptance criteria
 
-- REQ-044-AC1: Critical browser journeys are complete and run against the built app.
-- REQ-044-AC2: The layout works at narrow widths, with no horizontal scrolling.
-- REQ-044-AC3: Everything can be used from the keyboard, focus is visible, and form controls have labels.
-- REQ-044-AC4: Colour contrast and live status messages meet WCAG 2.1 AA, checked with axe.
-- REQ-044-AC5: Real Clerk user and admin journeys run only with real keys and test users, and there is no production test bypass.
+- REQ-044-AC1: lint, typecheck, unit and integration suites pass.
+- REQ-044-AC2: production build passes.
+- REQ-044-AC3: critical user flows have browser tests.
+- REQ-044-AC4: keyboard, labels, focus, contrast and status announcements are checked.
+- REQ-044-AC5: results are tied to the exact tested commit.
 
-What this task covers, honestly. "Run" below means the coordinator runs it; the author had no shell.
+What this task covers, honestly. "Run" below means the coordinator runs it; the author had no shell. The results are those reported on the final head `a973859` (see Tests and evidence).
 
 | Criterion | In this task | Still open |
 | --- | --- | --- |
-| REQ-044-AC1 | Browser tests (`tests/e2e`) for the public page, the sign-in notice, every protected route's redirect, titles and headings, keyboard and focus, and 360 and 320 px widths, against `next build` and `next start` on a free port with every Clerk and Convex setting forced empty. | The signed-in journeys (sign in, dashboard, listings, requests, admin) are written in `tests/e2e/clerk` and **not run**: no keys or test users exist. The public list's loading, list, empty and error states are covered by the view unit tests, not in a browser (see limits). |
-| REQ-044-AC2 | CSS: narrower padding under 30rem, long words wrap, form controls never wider than the page. Tests at 360 and 320 px for both public routes and a bounding box check; a 1280 px check that the column stays readable. | The signed-in pages at 360 px are in the Clerk journeys (not run). Manual: forms and lists with long real data. |
-| REQ-044-AC3 | A skip link (hidden until focused) on the public page, the sign-in page and the signed-in frame; tab order, outline width and style checked in the browser; `Mark returned` now has an accessible name that starts with its visible label (WCAG 2.5.3); every control and link on the public routes has a name (checked; there are no form controls there). | Labels of the signed-in forms (listing form, request form) are covered by their view unit tests, not by axe in a browser. Manual: keyboard and screen reader pass on the signed-in pages. |
-| REQ-044-AC4 | `npm run test:a11y`: axe with the WCAG 2.0 and 2.1 A and AA tags on `/`, `/sign-in`, each protected route (scanned where it ends), with the skip link and the link focused, in the dark scheme, at 360 px and with reduced motion. Status checks: the public list is a polite status and the sign-in notice an alert, both in the HTML the server sends; the loan, request and tool counts that sit in lists are no longer live regions where a live refresh would repeat them (admin, My requests, Incoming requests). | Axe on the signed-in pages (needs real sessions). Manual: a screen reader pass, and contrast of any colour a later change adds. |
-| REQ-044-AC5 | `npm run test:e2e:clerk` exits with 1 and names the missing settings (names only) unless the Clerk keys, a Convex deployment and four test credentials are in the environment. It never skips and never passes without running. The journeys sign in through the real form. No bypass: no testing token, no stored session, no cookie or header trick, and a test pins that. | **Not run:** needs a Clerk development instance, a Convex deployment with the admin's Clerk user ID in `LENDLOOP_ADMIN_CLERK_IDS`, and two test users, supplied by the owner. |
+| REQ-044-AC1 | The suites exist and unit (5698), Convex (3052) and integration (2084) passed on `a973859` as reported by the coordinator. The validator rules, the workflow tests and the page, config and view tests are part of them. Lint and typecheck were not part of the figures reported to this note and are not claimed here. | Nothing open for the suites themselves; each new commit needs its own run. |
+| REQ-044-AC2 | `next build` passed on `a973859` as reported by the coordinator. The browser tests build and start the app the way it ships (`next build`, `next start`). | The build is checked without Clerk keys or a Convex deployment in the browser projects. A build with real keys has not been run here. |
+| REQ-044-AC3 | Browser tests (`tests/e2e`, 48 passed on `a973859`) for the public page, the sign-in notice, every protected route's redirect, titles and headings, keyboard and focus, and 360 and 320 px widths, on a free port with every Clerk and Convex setting forced empty. The signed-in Clerk journeys (`tests/e2e/clerk`) are **not written in full**: they cover sign-in, navigation, the `/admin` refusal, skip links, 360 px and the admin list headings only. Listings, requests, approval and returns are not driven in a browser. | The Clerk journeys have **not been run**: `test:e2e:clerk` exited 1 because its settings are missing (no Clerk instance, no test users). The public list's loading, list, empty and error states are covered by view unit tests, not in a browser. |
+| REQ-044-AC4 | `npm run test:a11y` (25 passed on `a973859`): axe with the WCAG 2.0 and 2.1 A and AA tags on `/`, `/sign-in` and each protected route (scanned where it ends), with the skip link and link focused, in the dark scheme, at 360 px and with reduced motion. Labels, focus outline and the status checks: the public list is a polite status and the sign-in notice an alert, both in the server's HTML; counts in lists are no longer live regions where a live refresh would repeat them. `Mark returned` has an accessible name that starts with its visible label (WCAG 2.5.3). The colour contrast violation found earlier (2.38) was fixed and the dark-scheme runs pass. | Axe, labels and keyboard checks on the signed-in pages (need real sessions; the forms are covered by view unit tests only). Manual: a screen reader pass. |
+| REQ-044-AC5 | The coordinator's results for the checks above were reported on one named head, `a973859`. `npm run test:e2e:clerk` exits with 1 and names the missing settings, never skips and never passes without running; there is no test bypass in the app, and a test pins that. | The results are reported, not recorded by a script, and apply to `a973859` only. Every later commit, including this documentation commit, needs its own run. The real Clerk journeys are **not run**. |
 
 ## What was implemented
 
@@ -46,7 +46,7 @@ What this task covers, honestly. "Run" below means the coordinator runs it; the 
 - `tests/e2e/responsive.spec.ts`: no horizontal scrolling at 360 and 320 px on both public routes, content inside the window, the skip link fits when focused, the column stays readable at 1280 px.
 - `tests/e2e/titles-and-headings.spec.ts`: a distinct title per page, one `h1`, a language, one `main`, no skipped heading level, zoom not blocked, a protected route takes the sign-in title.
 - `tests/accessibility/axe.spec.ts` and `tests/accessibility/labels-and-status.spec.ts`: see the table above.
-- `tests/e2e/clerk/journeys.spec.ts`: sign in as an ordinary user (dashboard, primary navigation, no Admin link, `/admin` refused in words, the four pages and their skip links, 360 px) and as the admin (the Admin link and the three lists). Credentials only from the environment. **Not run.**
+- `tests/e2e/clerk/journeys.spec.ts`: sign in as an ordinary user (dashboard, primary navigation, no Admin link, `/admin` refused in words, the four pages and their skip links, 360 px) and as the admin (the Admin link and the admin list headings). It does not create listings or requests. Credentials only from the environment. **Not run.**
 - `scripts/e2e-clerk.mjs`: checks `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, `NEXT_PUBLIC_CONVEX_URL`, `LENDLOOP_E2E_USER_EMAIL`, `LENDLOOP_E2E_USER_PASSWORD`, `LENDLOOP_E2E_ADMIN_EMAIL` and `LENDLOOP_E2E_ADMIN_PASSWORD` in the environment (it reads no `.env` file). Missing or blank: prints the names, exits 1. All present: runs the `clerk` project.
 - The Clerk mode is a switch (`LENDLOOP_E2E_MODE=clerk`) inside `playwright.config.ts`, not a second config file, because that file name is the only config path this task may change.
 
@@ -78,7 +78,7 @@ What this task covers, honestly. "Run" below means the coordinator runs it; the 
 
 ## Out of scope and known limits
 
-- **The two Code node validator rules are text checks, not a parser.** The literal scan finds quoted strings with a regular expression, so a quote inside a regular expression or a comment can pair with another quote on the same line; that can only hide a literal next to it, and a mispaired span is not made of key characters, so it never gives a false alarm. A secret written as several shorter pieces, or built at run time, is not found by the literal rule. The `readEnv` rule takes the body of the first `function readEnv` out by counting braces and quotes; other ways to define it (an arrow function) are not exempt, so they fail closed. These rules reduce the chance of a leak into an export; they do not replace review. The author checked the exports by hand against them; the validator itself has not been run since the rules were added.
+- **The two Code node validator rules are text checks, not a parser.** The literal scan finds quoted strings with a regular expression, so a quote inside a regular expression or a comment can pair with another quote on the same line; that can only hide a literal next to it, and a mispaired span is not made of key characters, so it never gives a false alarm. A secret written as several shorter pieces, or built at run time, is not found by the literal rule. The `readEnv` rule takes the body of the first `function readEnv` out by counting braces and quotes; other ways to define it (an arrow function) are not exempt, so they fail closed. These rules reduce the chance of a leak into an export; they do not replace review. The validator's tests are part of the integration suite, which passed on `a973859` as reported by the coordinator.
 - **The loading, list, empty and error states of the public list are not exercised in a browser.** Without a deployment the page shows the "unavailable" state only. Putting it in the other states from a browser would mean mocking the Convex sync WebSocket protocol; that was not attempted blind, and no production code was changed for it. Those states are covered by `tests/unit/public-tools-view.test.ts`.
 - **The signed-in pages have no axe run and no browser test** until real Clerk users exist. Their views are covered by unit tests of the rendered markup.
 - **Not yet checked:** a screen reader pass, a keyboard pass on the signed-in pages, and focus handling after an action (after "Confirm remove" the confirmation disappears and focus falls back to the page; no focus is moved on purpose). These are listed in the follow-ups.
@@ -124,19 +124,18 @@ Tests added or changed (what each should show):
 - `tests/unit/page-quality.test.ts` is unchanged and still pins the skip link colours, the focus outline and the narrow screen rules; the colour fix keeps all of them. The dark-scheme tests in `tests/accessibility/axe.spec.ts` are unchanged and are the check for the colour fix.
 - Browser tests (`tests/e2e`, `tests/accessibility`): see the implementation list above. They run only in Playwright.
 
-Results: **none recorded by the author.** The coordinator runs the checks on the head under review and reports them. Reported by the coordinator on the worktree before the last change set (not on the final head, and not evidence): lint, typecheck, unit (5606), Convex (3033), integration (2023), workflow validation and build passed; `npm run test:e2e` passed 48; `npm run test:a11y` passed 23 and failed 2, both in the dark scheme (`/` and `/sign-in`, one serious colour contrast violation each, contrast 2.38). The colour fix and the two validator rules were written after that run and have **not** been run. The Clerk journeys have not been run (no keys).
+Results, reported by the coordinator on the final head `a973859` (the author ran nothing): unit (5698), Convex (3052), integration (2084), `npm run test:e2e` (48 passed), `npm run test:a11y` (25 passed) and the build passed. `npm run test:e2e:clerk` exited 1 because its settings are missing. Earlier runs on a previous change set (a11y 23 passed and 2 failed on dark-scheme contrast 2.38) were superseded by the colour fix and are not evidence.
 
 Manual evidence still to be recorded (REQ-044): a keyboard and screen reader pass on the signed-in pages; the real Clerk journeys with a real user and a real admin; the exact commit.
 
 Not run, and why:
 
-- All checks: the author had no shell. After the colour fix and the validator rules, none was run again.
-- `npm run test:e2e:clerk`: it fails by design without keys, test users and a deployment, none of which exist.
+- `npm run test:e2e:clerk`: exit 1 by design without keys, test users and a deployment, none of which exist. The signed-in journeys are therefore unrun.
+- A screen reader pass and a keyboard pass on the signed-in pages.
 
 ## Follow-ups
 
-- Coordinator: run the checks on the head, in this order, one heavy command at a time (each browser script builds the app). Read the output of `test:e2e` and `test:a11y` first: they were never run, so selector or timing problems are possible and are to be fixed in the specs, not by weakening an assertion.
+- Coordinator: run the checks again on each later head, one heavy command at a time (each browser script builds the app).
 - Owner: supply a Clerk development instance, a Convex deployment, an admin test user (its Clerk user ID in `LENDLOOP_ADMIN_CLERK_IDS`) and an ordinary test user, then run `npm run test:e2e:clerk` and adjust the sign-in field selectors to the instance's sign-in options.
-- Coordinator: run `npm run test:integration`, `npm run validate:workflows`, `npm run test:unit`, `npm run lint` and `npm run test:a11y` again on the head, since the validator rules, their tests and the colours were changed after the last full run. These were written without a shell; if a committed export is flagged by mistake, fix the rule, not the test.
 - A later task: move focus on purpose after "Confirm remove" and after a result, add paging to the admin lists, add axe runs of the signed-in pages once real sessions exist, and decide whether a mock of the Convex sync protocol is worth having for the public list states.
 - Owner decisions still open: binding the event write-back to an attempt, replay of exhausted events, a log line for the mock notification, a signed destination lookup for a real channel, and approval of contract version 1.
