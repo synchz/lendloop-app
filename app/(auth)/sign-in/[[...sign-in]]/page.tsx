@@ -1,0 +1,32 @@
+import { SignIn } from "@clerk/nextjs";
+import Link from "next/link";
+
+import { AFTER_SIGN_IN_PATH, isClerkConfigured, resolveSignInPath } from "@/lib/auth-config";
+
+// The key check must run per request, never be frozen at build time.
+export const dynamic = "force-dynamic";
+
+export default function SignInPage() {
+  if (!isClerkConfigured(process.env)) {
+    return (
+      <main>
+        <h1>Sign in</h1>
+        <p role="alert">Sign-in is not available right now. Please try again later.</p>
+        <p>
+          <Link href="/">Back to home</Link>
+        </p>
+      </main>
+    );
+  }
+
+  return (
+    <main>
+      <h1>Sign in</h1>
+      <SignIn
+        routing="path"
+        path={resolveSignInPath(process.env.NEXT_PUBLIC_CLERK_SIGN_IN_URL)}
+        fallbackRedirectUrl={AFTER_SIGN_IN_PATH}
+      />
+    </main>
+  );
+}

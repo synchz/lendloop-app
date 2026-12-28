@@ -24,7 +24,8 @@ npm ci
 | `npm run dev` | Start the development server |
 | `npm run lint` | Lint with ESLint |
 | `npm run typecheck` | Typecheck with `tsc` |
-| `npm run test:unit` | Run unit tests with Vitest |
+| `npm run test:unit` | Run the unit tests with Vitest (this also runs the identity tests) |
+| `npm run test:convex` | Run only the Convex identity and authorization tests |
 | `npm run build` | Production build |
 
 Environment variable names are listed in `.env.example`. Local Convex and n8n setup is documented as those pieces are added.
