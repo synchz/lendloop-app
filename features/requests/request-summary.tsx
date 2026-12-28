@@ -1,6 +1,6 @@
 import { labelFor } from "@/features/tools/messages";
 
-import { statusLabel } from "./messages";
+import { statusBadgeClass, statusLabel } from "./messages";
 
 type Props = {
   toolName: string;
@@ -12,16 +12,6 @@ type Props = {
   /** Incoming requests only: a short, non-contact label for the borrower. */
   borrowerRef?: string;
 };
-
-function statusBadgeClass(status: string): string {
-  switch (status) {
-    case "pending": return "badge badge-pending";
-    case "approved": return "badge badge-approved";
-    case "declined": return "badge badge-declined";
-    case "returned": return "badge badge-returned";
-    default: return "badge badge-declined";
-  }
-}
 
 /*
  * The text of one request row. Fields are read by name, so extra properties

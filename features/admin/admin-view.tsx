@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-import { statusLabel } from "@/features/requests/messages";
+import { statusBadgeClass, statusLabel } from "@/features/requests/messages";
 import { labelFor } from "@/features/tools/messages";
 
 export type AdminListingRow = {
@@ -222,7 +222,7 @@ function Loans({ loans }: { loans: AdminList<AdminLoanRow> }) {
                 <div className="card-meta">
                   <span className="badge badge-category">{`Category: ${labelFor(loan.category)}`}</span>
                   <span>{`Dates: ${loan.startDate} to ${loan.endDate}`}</span>
-                  <span className={`badge badge-${loan.status === "approved" ? "approved" : loan.status === "returned" ? "returned" : loan.status === "pending" ? "pending" : "declined"}`}>{`Status: ${statusLabel(loan.status)}`}</span>
+                  <span className={statusBadgeClass(loan.status)}>{`Status: ${statusLabel(loan.status)}`}</span>
                 </div>
                 <div className="card-meta">
                   <span>{`Lender: ${loan.lenderRef}`}</span>

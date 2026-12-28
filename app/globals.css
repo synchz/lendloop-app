@@ -1,7 +1,9 @@
 /*
  * Warm Neighbourhood Tool Library design system.
- * Colours are set for both schemes; all text and link contrast meets WCAG 2.2 AA
- * (>= 4.5:1 for text, >= 3:1 for UI controls and focus rings) in both schemes.
+ * Colours are set for both schemes. The colour pairs the pages use are checked by
+ * tests/unit/ui-contrast.test.ts: at least 4.5:1 for text and links, at least 3:1
+ * for control borders and focus rings, in the light and the dark scheme.
+ * Fonts are system font stacks only; no web font is loaded from anywhere.
  */
 
 /* ===== DESIGN TOKENS ===== */
@@ -17,17 +19,16 @@
   --color-ink: #1E2B23;
   --color-ink-muted: #4a5950;
 
-  /* Accent: deep terracotta — passes >= 4.5:1 on white (#FFFFFF) at 5.65:1 */
+  /* Accent: deep terracotta, 5.64:1 with white text */
   --color-accent: #A3501F;
   --color-accent-hover: #8F3E10;
   --color-accent-fg: #FFFFFF;
 
-  /* Status */
-  --color-available: #2E6B45;
-
-  /* Borders and shadows */
+  /* Borders and shadows. --color-border is for card edges and dividers only; the
+   * edge of a form control or an outlined button uses --color-control-border
+   * (>= 3:1 against the surfaces it sits on). */
   --color-border: #D6CFC4;
-  --color-border-focus: #C4622D;
+  --color-control-border: #7D7366;
   --radius-card: 0.5rem;
   --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.04);
 
@@ -54,10 +55,7 @@
   --badge-condition-bg: #EDE9E3;
   --badge-condition-text: #2b3630;
 
-  /* Legacy page tokens kept for compatibility */
-  --page-background: var(--color-bg);
-  --page-text: var(--color-ink);
-  /* Links: #A3501F on #FAF7F2 = 5.3:1; visited #7a3a14 = 6.3:1 */
+  /* Links: #A3501F on #FAF7F2 = 5.28:1; visited #7a3a14 = 8.04:1 */
   --link: #A3501F;
   --link-visited: #7a3a14;
   --link-active: #8F3E10;
@@ -79,10 +77,8 @@
     --color-accent-hover: #E8894E;
     --color-accent-fg: #1A1915;
 
-    --color-available: #4A9E6A;
-
     --color-border: #3D3A32;
-    --color-border-focus: #D97B45;
+    --color-control-border: #8A8478;
     --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.04);
 
     --color-destructive: #F87171;
@@ -106,8 +102,6 @@
     --badge-condition-bg: #2E2B25;
     --badge-condition-text: #bab4ab;
 
-    --page-background: var(--color-bg);
-    --page-text: var(--color-ink);
     --link: #E8894E;
     --link-visited: #D97B45;
     --link-active: #F59A5F;
@@ -121,10 +115,19 @@
   box-sizing: border-box;
 }
 
+/*
+ * The signed-in header is sticky only on wide screens (see LAYOUT: HEADER), where it
+ * is one row of about 3.5rem, or two rows if the links wrap. Focus and anchor
+ * scrolling stop below it, so a focused control is never hidden under it.
+ */
+html {
+  scroll-padding-top: 7rem;
+}
+
 /* ===== BODY ===== */
 body {
   margin: 0;
-  font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   font-size: 1rem;
   line-height: 1.6;
   background-color: var(--color-bg);
@@ -138,7 +141,7 @@ h3,
 h4,
 h5,
 h6 {
-  font-family: 'Lora', Georgia, 'Times New Roman', serif;
+  font-family: Georgia, 'Times New Roman', serif;
   font-weight: 700;
   line-height: 1.25;
   letter-spacing: -0.01em;
@@ -209,6 +212,18 @@ button {
   outline-offset: 2px;
 }
 
+/*
+ * On a filled accent button currentColor is the button's own text colour, which is
+ * close to the surface around it. These rings use the ink colour instead, drawn in
+ * the 2px gap over the surface: 14.74:1 on white and 13.79:1 on the linen canvas in
+ * the light scheme, 12.81:1 on the dark surface and 14.51:1 on the dark canvas.
+ */
+.btn-primary:focus-visible,
+.btn-request:focus-visible,
+.sign-in-cta:focus-visible {
+  outline-color: var(--color-ink);
+}
+
 /* ===== SKIP LINK ===== */
 /*
  * The skip link is the first focusable element on a page. It sits off screen until it
@@ -250,42 +265,63 @@ header + main {
 }
 
 /* ===== LAYOUT: HEADER / TOP BAR ===== */
+/*
+ * The header grows with its content: below 56rem the primary navigation takes its
+ * own row under the brand and the account menu, and wraps onto more rows when it
+ * needs to. Every link stays visible at every width. The header is sticky only from
+ * 56rem up, where it is short; on narrower screens it scrolls away with the page so
+ * it never covers a large part of a small viewport.
+ */
 header {
   padding: 0;
   overflow-wrap: anywhere;
-  position: sticky;
-  top: 0;
-  z-index: 100;
+  position: static;
   background-color: var(--color-surface);
   border-bottom: 1px solid var(--color-border);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
 }
 
+@media (min-width: 56rem) {
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 100;
+  }
+}
+
 .topbar-inner {
   max-width: 56rem;
   margin: 0 auto;
-  padding: 0 1.5rem;
-  height: 3.5rem;
+  padding: 0.5rem 1.5rem;
+  min-height: 3.5rem;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 1rem;
+  column-gap: 1rem;
+  row-gap: 0.25rem;
 }
 
 .topbar-brand {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  font-family: 'Lora', Georgia, serif;
+  font-family: Georgia, 'Times New Roman', serif;
   font-size: 1.1rem;
   font-weight: 700;
-  color: var(--color-ink) !important;
   text-decoration: none;
   flex-shrink: 0;
   letter-spacing: -0.01em;
 }
 
-.topbar-brand:hover {
-  color: var(--color-accent) !important;
+/* Two classes beat a:link and a:visited (one class and one element). */
+.topbar-brand:link,
+.topbar-brand:visited {
+  color: var(--color-ink);
+}
+
+.topbar-brand:hover,
+.topbar-brand:active {
+  color: var(--color-accent);
 }
 
 .topbar-brand:focus-visible {
@@ -297,9 +333,18 @@ header {
   display: flex;
   align-items: center;
   gap: 0.25rem;
-  flex: 1;
+  flex: 1 1 auto;
   flex-wrap: wrap;
   min-width: 0;
+}
+
+@media (max-width: 55.99rem) {
+  .topbar-nav {
+    order: 3;
+    flex-basis: 100%;
+    /* Lines the link text up with the brand above it. */
+    margin-left: -0.6rem;
+  }
 }
 
 .topbar-nav a {
@@ -364,7 +409,7 @@ header {
 .sign-in-cta {
   display: inline-block;
   background-color: var(--color-accent);
-  color: var(--color-accent-fg) !important;
+  color: var(--color-accent-fg);
   padding: 0.7rem 1.5rem;
   border-radius: var(--radius-card);
   font-size: 1rem;
@@ -374,14 +419,20 @@ header {
   letter-spacing: 0.01em;
 }
 
+/* Two classes beat a:link, a:visited, a:hover and a:active (one class and one element). */
+.sign-in-cta:link,
+.sign-in-cta:visited,
+.sign-in-cta:hover,
+.sign-in-cta:active {
+  color: var(--color-accent-fg);
+}
+
 .sign-in-cta:hover {
   background-color: var(--color-accent-hover);
-  color: var(--color-accent-fg) !important;
   transform: translateY(-1px);
 }
 
 .sign-in-cta:focus-visible {
-  outline-color: var(--color-ink);
   outline-offset: 3px;
 }
 
@@ -407,7 +458,7 @@ header {
 }
 
 .tool-card-name {
-  font-family: 'Lora', Georgia, serif;
+  font-family: Georgia, 'Times New Roman', serif;
   font-size: 1rem;
   font-weight: 700;
   color: var(--color-ink);
@@ -427,7 +478,6 @@ header {
   color: var(--color-ink-muted);
   margin: 0;
   line-height: 1.5;
-  white-space: pre-line;
 }
 
 .tool-card-action {
@@ -476,11 +526,6 @@ header {
 .badge-returned {
   background-color: var(--badge-returned-bg);
   color: var(--badge-returned-text);
-}
-
-.badge-overdue {
-  background-color: var(--badge-overdue-bg);
-  color: var(--badge-overdue-text);
 }
 
 .badge-trusted {
@@ -535,7 +580,7 @@ header {
 .btn-secondary {
   background-color: transparent;
   color: var(--color-ink);
-  border-color: var(--color-border);
+  border-color: var(--color-control-border);
 }
 
 .btn-secondary:hover:not(:disabled) {
@@ -553,7 +598,13 @@ header {
   background-color: var(--badge-overdue-bg);
 }
 
-/* Request-to-borrow link styled as a primary button */
+/*
+ * Request-to-borrow link styled as a primary button. The text colour is set for
+ * every link state with two classes, which beats a:link, a:visited, a:hover and
+ * a:active (one class and one element): white on #A3501F 5.64:1 and on #8F3E10
+ * 7.33:1 in the light scheme; #1A1915 on #D97B45 5.75:1 and on #E8894E 6.80:1 in
+ * the dark scheme.
+ */
 .btn-request {
   display: inline-block;
   background-color: var(--color-accent);
@@ -566,9 +617,16 @@ header {
   transition: background-color 0.15s ease;
 }
 
-.btn-request:hover {
-  background-color: var(--color-accent-hover);
+.btn-request:link,
+.btn-request:visited,
+.btn-request:hover,
+.btn-request:active {
   color: var(--color-accent-fg);
+}
+
+.btn-request:hover,
+.btn-request:active {
+  background-color: var(--color-accent-hover);
 }
 
 /* ===== FILTER BAR ===== */
@@ -593,7 +651,7 @@ header {
 
 .filter-bar select {
   padding: 0.3rem 0.6rem;
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-control-border);
   border-radius: 0.375rem;
   background-color: var(--color-surface);
   color: var(--color-ink);
@@ -605,19 +663,8 @@ header {
 }
 
 .filter-count {
-  margin-left: auto;
   font-size: 0.8125rem;
   color: var(--color-ink-muted);
-}
-
-/* ===== PAGE SECTION (signed-in page content) ===== */
-.page-section {
-  /* wrapper for content below h1 */
-}
-
-.page-section > h1,
-.page-section > h2:first-child {
-  margin-bottom: 1rem;
 }
 
 /* ===== FORM CARDS ===== */
@@ -653,7 +700,7 @@ header {
 .form-row textarea {
   width: 100%;
   padding: 0.4rem 0.625rem;
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-control-border);
   border-radius: 0.375rem;
   background-color: var(--color-surface);
   color: var(--color-ink);
@@ -701,13 +748,8 @@ header {
   gap: 0.75rem;
 }
 
-.card-list .request-card,
-.card-list .listing-card {
-  margin-bottom: 0;
-}
-
 .card-heading {
-  font-family: 'Lora', Georgia, serif;
+  font-family: Georgia, 'Times New Roman', serif;
   font-size: 1rem;
   font-weight: 700;
   color: var(--color-ink);
@@ -783,7 +825,7 @@ header {
 .quick-action-card h2 {
   font-size: 0.95rem;
   margin-bottom: 0;
-  font-family: 'Lora', Georgia, serif;
+  font-family: Georgia, 'Times New Roman', serif;
 }
 
 .quick-action-card p {
@@ -802,38 +844,6 @@ header {
 .quick-action-card a:hover {
   color: var(--color-accent-hover);
   text-decoration: underline;
-}
-
-/* ===== STATUS / LOADING / ERROR CALLOUTS ===== */
-.state-loading,
-.state-unavailable {
-  padding: 0.875rem 1rem;
-  border-radius: var(--radius-card);
-  background: var(--color-surface-raised);
-  border: 1px solid var(--color-border);
-  font-size: 0.9375rem;
-  color: var(--color-ink-muted);
-  margin: 0.75rem 0;
-}
-
-.state-error,
-.state-alert {
-  padding: 0.875rem 1rem;
-  border-radius: var(--radius-card);
-  background: var(--badge-overdue-bg);
-  border: 1px solid var(--color-destructive);
-  font-size: 0.9375rem;
-  color: var(--color-destructive);
-  margin: 0.75rem 0;
-}
-
-.state-empty {
-  padding: 2rem 1rem;
-  text-align: center;
-  color: var(--color-ink-muted);
-  border: 1px dashed var(--color-border);
-  border-radius: var(--radius-card);
-  font-size: 0.9375rem;
 }
 
 /* ===== ADMIN SECTIONS ===== */
@@ -863,7 +873,6 @@ header {
 }
 
 /* ===== SIGN-IN PAGE ===== */
-.auth-wrapper,
 .auth-center {
   display: flex;
   flex-direction: column;
@@ -871,7 +880,6 @@ header {
   padding-top: 2rem;
 }
 
-.auth-wrapper h1,
 .auth-center h1 {
   margin-bottom: 1.5rem;
 }
@@ -908,7 +916,7 @@ header {
 }
 
 .tool-preview strong {
-  font-family: 'Lora', Georgia, serif;
+  font-family: Georgia, 'Times New Roman', serif;
   font-size: 1rem;
   display: block;
   margin-bottom: 0.25rem;
@@ -924,22 +932,9 @@ header {
     padding: 1.5rem 1rem 2.5rem;
   }
 
-  header {
-    padding: 0;
-  }
-
   .topbar-inner {
-    padding: 0 0.875rem;
-    gap: 0.5rem;
-    height: 3.25rem;
-  }
-
-  .topbar-nav {
-    display: none;
-  }
-
-  .topbar-brand span {
-    display: none;
+    padding: 0.5rem 0.875rem;
+    column-gap: 0.5rem;
   }
 
   .form-date-row {

@@ -42,3 +42,19 @@ const STATUS_LABELS: Readonly<Record<string, string>> = {
 export function statusLabel(status: string): string {
   return Object.hasOwn(STATUS_LABELS, status) ? STATUS_LABELS[status] : "Unknown";
 }
+
+const STATUS_BADGE_CLASSES: Readonly<Record<string, string>> = {
+  pending: "badge badge-pending",
+  approved: "badge badge-approved",
+  declined: "badge badge-declined",
+  returned: "badge badge-returned",
+};
+
+/**
+ * The badge classes for a request or loan status. The one mapping for every view
+ * that shows a status; an unknown status gets the muted badge. The badge always
+ * carries the status in words as well (see statusLabel).
+ */
+export function statusBadgeClass(status: string): string {
+  return Object.hasOwn(STATUS_BADGE_CLASSES, status) ? STATUS_BADGE_CLASSES[status] : "badge badge-declined";
+}
