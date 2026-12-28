@@ -16,6 +16,7 @@ export default defineConfig({
       "tests/identity/**/*.test.ts",
       "tests/domain/**/*.test.ts",
       "tests/public/**/*.test.ts",
+      "tests/tools/**/*.test.ts",
     ],
     server: {
       deps: {
