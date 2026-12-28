@@ -12,7 +12,8 @@ export function AppShell({ children }: { children: ReactNode }) {
         <p>{PRODUCT_NAME}</p>
         <nav aria-label="Primary">
           <a href="/dashboard">Dashboard</a> <a href="/tools">Browse tools</a>{" "}
-          <a href="/my-listings">My listings</a>
+          <a href="/my-listings">My listings</a> <a href="/my-requests">My requests</a>{" "}
+          <a href="/incoming-requests">Incoming requests</a>
         </nav>
         <UserButton />
       </header>

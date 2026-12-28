@@ -106,17 +106,22 @@ Convex has no integer validator for a plain number, so the stored shape uses `v.
 
 ## Insertion helper
 
-`enqueueOutboxEvent(ctx, { eventType, request, now })` in `convex/lib/outbox.ts`:
+`enqueueOutboxEvent(ctx, { eventType, requestId, now })` in `convex/lib/outbox.ts`:
 
-- It is called by a lifecycle mutation, after it has updated the request, with the request document it loaded and updated and one clock reading `now`.
+- It is called by a lifecycle mutation, after it has updated the request, with the id of the borrow request and one clock reading `now`. It takes an id and never a request document.
+- It loads the stored request itself with `ctx.db.get`. Inside a mutation that read sees the mutation's own earlier update in the same transaction, so the status in the event is the status the request has just been given. A missing row, or an id that does not belong to the borrow requests table, is refused.
+- The event is built only from that stored row (snapshot, dates, status, owner and borrower). Anything else the caller holds in memory, or passes as extra input, is ignored, so it cannot reach the event.
 - It builds and checks the payload, looks up `by_dedupeKey`, and inserts a `pending` row only when that key is not yet present. It returns `{ inserted, outboxId, eventId, dedupeKey }`. When the key already exists, nothing is written and the existing row is returned, whatever its delivery status.
-- If the input is not valid (unknown event type, a request whose status does not match the event, a bad time or a snapshot that breaks the payload rules) it throws the stable code `VALIDATION_ERROR`, which rolls back the whole mutation.
+- If the input is not valid (unknown event type, a missing row, a stored status that does not match the event, a bad time or a stored snapshot that breaks the payload rules) it throws the stable code `VALIDATION_ERROR`, which rolls back the whole mutation.
 - It performs no network call, no scheduling and no delivery, and it reads no environment variable, clock or randomness.
 - Two mutations that try to record the same key at the same moment conflict on the index read, and Convex retries one of them, which then finds the existing row.
 
+## Callers
+
+The helper is called by `requests:create` (`borrow_request.created`), `requests:approve` (`borrow_request.approved`), `requests:decline` (`borrow_request.declined`) and `loans:markReturned` (`borrow_request.returned`), each in the same mutation as the state change. A repeated return by a party changes nothing and writes no second event. See [TASK-BORROW](features/TASK-BORROW.md).
+
 ## Not in this version
 
-- The borrow request mutations that call the helper.
 - The dispatcher, leases and retries, the signed HTTP endpoints and their signature headers, and the n8n workflows.
 - Overdue reminder events and the cron that creates them.
 - Any user-facing notification text.

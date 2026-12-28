@@ -25,6 +25,13 @@ type Props = {
   /** The chosen category, or "" for all categories. */
   category: string;
   onCategoryChange: (category: string) => void;
+  /**
+   * Ids of the tools the caller may ask to borrow. A row gets a "Request to
+   * borrow" link only when its id is listed here, so the default markup holds no
+   * id. The link is a convenience: the server refuses a request on the caller's
+   * own tool, a removed tool or a bad range whatever this view shows.
+   */
+  requestableIds?: readonly string[];
 };
 
 /*
@@ -32,7 +39,7 @@ type Props = {
  * example an id or anything private) are never rendered. Availability is shown
  * in words, not by colour alone.
  */
-export function ToolListView({ state, category, onCategoryChange }: Props) {
+export function ToolListView({ state, category, onCategoryChange, requestableIds }: Props) {
   const showFilter = state.kind === "loading" || state.kind === "error" || state.kind === "ready";
   return (
     <section aria-labelledby="tools-heading" aria-busy={state.kind === "loading"}>
@@ -57,12 +64,20 @@ export function ToolListView({ state, category, onCategoryChange }: Props) {
           </select>
         </p>
       ) : null}
-      <Body state={state} category={category} />
+      <Body state={state} category={category} requestableIds={requestableIds} />
     </section>
   );
 }
 
-function Body({ state, category }: { state: ToolListState; category: string }) {
+function Body({
+  state,
+  category,
+  requestableIds,
+}: {
+  state: ToolListState;
+  category: string;
+  requestableIds?: readonly string[];
+}) {
   switch (state.kind) {
     case "loading":
       return <p role="status">Loading tools…</p>;
@@ -103,6 +118,13 @@ function Body({ state, category }: { state: ToolListState; category: string }) {
                 {tool.description === "" ? null : (
                   <p style={{ whiteSpace: "pre-line" }}>{tool.description}</p>
                 )}
+                {requestableIds?.includes(tool.id) ? (
+                  <p>
+                    <Link href={`/tools/${encodeURIComponent(tool.id)}/request`} aria-label={`Request to borrow ${tool.name}`}>
+                      Request to borrow
+                    </Link>
+                  </p>
+                ) : null}
               </li>
             ))}
           </ul>

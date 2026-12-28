@@ -41,9 +41,12 @@ const harness = {
       const typed = ctx as unknown as OutboxCtx;
       const eventType = args.eventType as OutboxEventType;
       await typed.db.patch(args.requestId as RequestId, { status: STATUS_FOR[eventType], updatedAt: LATER });
-      const request = await typed.db.get(args.requestId as RequestId);
-      if (request === null) throw new Error("missing request");
-      const result = await enqueueOutboxEvent(typed, { eventType, request, now: LATER });
+      // The helper loads the stored row itself, so it sees the patch above.
+      const result = await enqueueOutboxEvent(typed, {
+        eventType,
+        requestId: args.requestId as RequestId,
+        now: LATER,
+      });
       if (args.failAfterEnqueue) throw new Error("simulated failure after enqueue");
       return result;
     },
@@ -95,11 +98,12 @@ async function outboxRows(t: TestHarness) {
   return t.run(async (ctx) => ctx.db.query("notificationOutbox").collect());
 }
 
+// Moves the stored row to the status the event describes, as a lifecycle
+// mutation would, then enqueues by id in the same transaction.
 async function enqueue(t: TestHarness, requestId: RequestId, eventType: OutboxEventType, now = NOW) {
   return t.run(async (ctx) => {
-    const request = await ctx.db.get(requestId);
-    if (request === null) throw new Error("missing request");
-    return enqueueOutboxEvent(ctx, { eventType, request: { ...request, status: STATUS_FOR[eventType] }, now });
+    await ctx.db.patch(requestId, { status: STATUS_FOR[eventType] });
+    return enqueueOutboxEvent(ctx, { eventType, requestId, now });
   });
 }
 
@@ -242,12 +246,8 @@ describe("refusals write nothing", () => {
     const t = makeTest();
     const { requestId } = await seed(t);
     await expect(
-      t.run(async (ctx) => {
-        const request = await ctx.db.get(requestId);
-        if (request === null) throw new Error("missing request");
-        // The row is still pending, so an "approved" event is not valid yet.
-        return enqueueOutboxEvent(ctx, { eventType: "borrow_request.approved", request, now: NOW });
-      }),
+      // The stored row is still pending, so an "approved" event is not valid yet.
+      t.run(async (ctx) => enqueueOutboxEvent(ctx, { eventType: "borrow_request.approved", requestId, now: NOW })),
     ).rejects.toMatchObject({ data: { code: "VALIDATION_ERROR" } });
     expect(await outboxRows(t)).toHaveLength(0);
   });
@@ -262,28 +262,105 @@ describe("refusals write nothing", () => {
     const t = makeTest();
     const { requestId } = await seed(t);
     await expect(
+      t.run(async (ctx) =>
+        enqueueOutboxEvent(ctx, { eventType: "borrow_request.created", requestId, now: NOW, ...patch } as never),
+      ),
+    ).rejects.toMatchObject({ data: { code: "VALIDATION_ERROR" } });
+    expect(await outboxRows(t)).toHaveLength(0);
+  });
+
+  it("rejects a stored snapshot that breaks the payload contract", async () => {
+    const t = makeTest();
+    const { requestId } = await seed(t);
+    await expect(
       t.run(async (ctx) => {
-        const request = await ctx.db.get(requestId);
-        if (request === null) throw new Error("missing request");
-        return enqueueOutboxEvent(ctx, { eventType: "borrow_request.created", request, now: NOW, ...patch } as never);
+        await ctx.db.patch(requestId, { toolNameAtRequest: "" });
+        return enqueueOutboxEvent(ctx, { eventType: "borrow_request.created", requestId, now: NOW });
       }),
     ).rejects.toMatchObject({ data: { code: "VALIDATION_ERROR" } });
     expect(await outboxRows(t)).toHaveLength(0);
   });
 
-  it("rejects a snapshot that breaks the payload contract", async () => {
+  it("refuses a request row that does not exist", async () => {
+    const t = makeTest();
+    const { requestId } = await seed(t);
+    await t.run(async (ctx) => ctx.db.delete(requestId));
+    await expect(
+      t.run(async (ctx) => enqueueOutboxEvent(ctx, { eventType: "borrow_request.created", requestId, now: NOW })),
+    ).rejects.toMatchObject({ data: { code: "VALIDATION_ERROR" } });
+    expect(await outboxRows(t)).toHaveLength(0);
+  });
+
+  it("refuses an id that belongs to another table", async () => {
+    const t = makeTest();
+    const { toolId } = await seed(t);
+    await expect(
+      t.run(async (ctx) =>
+        enqueueOutboxEvent(ctx, { eventType: "borrow_request.created", requestId: toolId as never, now: NOW }),
+      ),
+    ).rejects.toMatchObject({ data: { code: "VALIDATION_ERROR" } });
+    expect(await outboxRows(t)).toHaveLength(0);
+  });
+});
+
+describe("the event is built only from the stored row", () => {
+  it("ignores request values, parties and status that differ from the stored row", async () => {
+    const t = makeTest();
+    const { requestId, ownerId, borrowerId } = await seed(t);
+    const forged = {
+      id: "forged_request_id",
+      toolName: "Forged tool",
+      category: "garden",
+      startDate: "2030-01-01",
+      endDate: "2030-01-02",
+      status: "approved",
+    };
+    await t.run(async (ctx) =>
+      enqueueOutboxEvent(ctx, {
+        eventType: "borrow_request.created",
+        requestId,
+        now: NOW,
+        // None of these is part of the input; each must be ignored.
+        request: forged,
+        toolName: "Forged tool",
+        parties: { ownerId: borrowerId, borrowerId: ownerId },
+        recipient: { userId: borrowerId, role: "borrower" },
+        status: "approved",
+      } as never),
+    );
+    const [row] = await outboxRows(t);
+    expect(row.entityId).toBe(requestId);
+    expect(row.payload).toEqual({
+      schemaVersion: 1,
+      eventId: row.eventId,
+      eventType: "borrow_request.created",
+      occurredAt: NOW,
+      request: {
+        id: requestId,
+        toolName: "Step ladder",
+        category: "home",
+        startDate: "2026-12-30",
+        endDate: "2027-01-02",
+        status: "pending",
+      },
+      recipient: { userId: ownerId, role: "lender" },
+      idempotencyKey: row.dedupeKey,
+    });
+    expect(JSON.stringify(row)).not.toMatch(/forged|Forged|2030/);
+  });
+
+  it("is not satisfied by a status that only the caller claims", async () => {
     const t = makeTest();
     const { requestId } = await seed(t);
     await expect(
-      t.run(async (ctx) => {
-        const request = await ctx.db.get(requestId);
-        if (request === null) throw new Error("missing request");
-        return enqueueOutboxEvent(ctx, {
-          eventType: "borrow_request.created",
-          request: { ...request, toolNameAtRequest: "" },
+      t.run(async (ctx) =>
+        enqueueOutboxEvent(ctx, {
+          eventType: "borrow_request.approved",
+          requestId,
           now: NOW,
-        });
-      }),
+          request: { status: "approved" },
+        } as never),
+      ),
     ).rejects.toMatchObject({ data: { code: "VALIDATION_ERROR" } });
     expect(await outboxRows(t)).toHaveLength(0);
   });

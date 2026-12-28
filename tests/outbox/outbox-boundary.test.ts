@@ -36,9 +36,11 @@ const harness = {
       const typed = ctx as unknown as OutboxCtx;
       const eventType = args.eventType as OutboxEventType;
       await typed.db.patch(args.requestId as RequestId, { status: STATUS_FOR[eventType], updatedAt: LATER });
-      const request = await typed.db.get(args.requestId as RequestId);
-      if (request === null) throw new Error("missing request");
-      const result = await enqueueOutboxEvent(typed, { eventType, request, now: LATER });
+      const result = await enqueueOutboxEvent(typed, {
+        eventType,
+        requestId: args.requestId as RequestId,
+        now: LATER,
+      });
       if (args.failAfterEnqueue) throw new Error("simulated failure after enqueue");
       return result;
     },
@@ -48,10 +50,9 @@ const harness = {
     args: { requestId: v.id("borrowRequests") },
     handler: async (ctx, args) => {
       const typed = ctx as unknown as OutboxCtx;
-      const request = await typed.db.get(args.requestId as RequestId);
-      if (request === null) throw new Error("missing request");
-      const first = await enqueueOutboxEvent(typed, { eventType: "borrow_request.created", request, now: NOW });
-      const second = await enqueueOutboxEvent(typed, { eventType: "borrow_request.created", request, now: LATER });
+      const requestId = args.requestId as RequestId;
+      const first = await enqueueOutboxEvent(typed, { eventType: "borrow_request.created", requestId, now: NOW });
+      const second = await enqueueOutboxEvent(typed, { eventType: "borrow_request.created", requestId, now: LATER });
       return { first, second };
     },
   }),
@@ -102,11 +103,12 @@ async function outboxRows(t: TestHarness) {
   return t.run(async (ctx) => ctx.db.query("notificationOutbox").collect());
 }
 
+// Moves the stored row to the status the event describes, as a lifecycle
+// mutation would, then enqueues by id in the same transaction.
 async function enqueue(t: TestHarness, requestId: RequestId, eventType: OutboxEventType, now = NOW) {
   return t.run(async (ctx) => {
-    const request = await ctx.db.get(requestId);
-    if (request === null) throw new Error("missing request");
-    return enqueueOutboxEvent(ctx, { eventType, request: { ...request, status: STATUS_FOR[eventType] }, now });
+    await ctx.db.patch(requestId, { status: STATUS_FOR[eventType] });
+    return enqueueOutboxEvent(ctx, { eventType, requestId, now });
   });
 }
 
@@ -151,13 +153,8 @@ describe("a repeat never touches an existing row, whatever its state", () => {
     await enqueue(t, requestId, "borrow_request.created");
     const before = (await outboxRows(t))[0];
     const second = await t.run(async (ctx) => {
-      const request = await ctx.db.get(requestId);
-      if (request === null) throw new Error("missing request");
-      return enqueueOutboxEvent(ctx, {
-        eventType: "borrow_request.created",
-        request: { ...request, toolNameAtRequest: "Changed name", startDate: "2027-05-01", endDate: "2027-05-02" },
-        now: LATER,
-      });
+      await ctx.db.patch(requestId, { toolNameAtRequest: "Changed name", startDate: "2027-05-01", endDate: "2027-05-02" });
+      return enqueueOutboxEvent(ctx, { eventType: "borrow_request.created", requestId, now: LATER });
     });
     expect(second.inserted).toBe(false);
     expect((await outboxRows(t))[0]).toEqual(before);
@@ -295,11 +292,9 @@ describe("time boundaries", () => {
     const t = makeTest();
     const { requestId } = await seed(t);
     await expect(
-      t.run(async (ctx) => {
-        const request = await ctx.db.get(requestId);
-        if (request === null) throw new Error("missing request");
-        return enqueueOutboxEvent(ctx, { eventType: "borrow_request.created", request, now: now as never });
-      }),
+      t.run(async (ctx) =>
+        enqueueOutboxEvent(ctx, { eventType: "borrow_request.created", requestId, now: now as never }),
+      ),
     ).rejects.toMatchObject({ data: { code: "VALIDATION_ERROR" } });
     expect(await outboxRows(t)).toHaveLength(0);
   });
@@ -316,25 +311,24 @@ describe("refusals write nothing", () => {
     const t = makeTest();
     const { requestId } = await seed(t, status);
     await expect(
-      t.run(async (ctx) => {
-        const request = await ctx.db.get(requestId);
-        if (request === null) throw new Error("missing request");
-        return enqueueOutboxEvent(ctx, { eventType, request, now: NOW });
-      }),
+      t.run(async (ctx) => enqueueOutboxEvent(ctx, { eventType, requestId, now: NOW })),
     ).rejects.toMatchObject({ data: { code: "VALIDATION_ERROR" } });
     expect(await outboxRows(t)).toHaveLength(0);
   });
 
   it.each([
     ["null", null],
-    ["a string", "request"],
+    ["a string that is not an id", "request"],
     ["undefined", undefined],
-  ])("refuses a request that is %s", async (_name, request) => {
+    ["a number", 7],
+  ])("refuses a request id that is %s", async (_name, requestId) => {
     const t = makeTest();
     await seed(t);
     await expect(
-      t.run(async (ctx) => enqueueOutboxEvent(ctx, { eventType: "borrow_request.created", request: request as never, now: NOW })),
-    ).rejects.toThrow();
+      t.run(async (ctx) =>
+        enqueueOutboxEvent(ctx, { eventType: "borrow_request.created", requestId: requestId as never, now: NOW }),
+      ),
+    ).rejects.toMatchObject({ data: { code: "VALIDATION_ERROR" } });
     expect(await outboxRows(t)).toHaveLength(0);
   });
 
@@ -344,31 +338,34 @@ describe("refusals write nothing", () => {
       const t = makeTest();
       const { requestId } = await seed(t);
       await expect(
-        t.run(async (ctx) => {
-          const request = await ctx.db.get(requestId);
-          if (request === null) throw new Error("missing request");
-          return enqueueOutboxEvent(ctx, { eventType: eventType as never, request, now: NOW });
-        }),
+        t.run(async (ctx) => enqueueOutboxEvent(ctx, { eventType: eventType as never, requestId, now: NOW })),
       ).rejects.toMatchObject({ data: { code: "VALIDATION_ERROR" } });
       expect(await outboxRows(t)).toHaveLength(0);
     },
   );
 
   it.each([
-    ["an unknown category", { categoryAtRequest: "toys" }],
     ["an impossible start date", { startDate: "2026-02-30" }],
     ["an end before the start", { startDate: "2027-01-03", endDate: "2027-01-02" }],
     ["an over-long tool name", { toolNameAtRequest: "x".repeat(81) }],
-  ])("refuses a snapshot with %s", async (_name, patch) => {
+  ])("refuses a stored snapshot with %s", async (_name, patch) => {
     const t = makeTest();
     const { requestId } = await seed(t);
     await expect(
       t.run(async (ctx) => {
-        const request = await ctx.db.get(requestId);
-        if (request === null) throw new Error("missing request");
-        return enqueueOutboxEvent(ctx, { eventType: "borrow_request.created", request: { ...request, ...patch } as never, now: NOW });
+        await ctx.db.patch(requestId, patch);
+        return enqueueOutboxEvent(ctx, { eventType: "borrow_request.created", requestId, now: NOW });
       }),
     ).rejects.toMatchObject({ data: { code: "VALIDATION_ERROR" } });
+    expect(await outboxRows(t)).toHaveLength(0);
+  });
+
+  it("cannot hold an unknown category on the stored request at all", async () => {
+    const t = makeTest();
+    const { requestId } = await seed(t);
+    await expect(
+      t.run(async (ctx) => ctx.db.patch(requestId, { categoryAtRequest: "toys" } as never)),
+    ).rejects.toThrow();
     expect(await outboxRows(t)).toHaveLength(0);
   });
 });
@@ -381,13 +378,8 @@ describe("tool name snapshot is counted in code points", () => {
     const { requestId } = await seed(t);
     const toolNameAtRequest = EMOJI.repeat(80);
     const result = await t.run(async (ctx) => {
-      const request = await ctx.db.get(requestId);
-      if (request === null) throw new Error("missing request");
-      return enqueueOutboxEvent(ctx, {
-        eventType: "borrow_request.created",
-        request: { ...request, toolNameAtRequest },
-        now: NOW,
-      });
+      await ctx.db.patch(requestId, { toolNameAtRequest });
+      return enqueueOutboxEvent(ctx, { eventType: "borrow_request.created", requestId, now: NOW });
     });
     expect(result.inserted).toBe(true);
     const [row] = await outboxRows(t);
@@ -399,13 +391,8 @@ describe("tool name snapshot is counted in code points", () => {
     const { requestId } = await seed(t);
     await expect(
       t.run(async (ctx) => {
-        const request = await ctx.db.get(requestId);
-        if (request === null) throw new Error("missing request");
-        return enqueueOutboxEvent(ctx, {
-          eventType: "borrow_request.created",
-          request: { ...request, toolNameAtRequest: EMOJI.repeat(81) },
-          now: NOW,
-        });
+        await ctx.db.patch(requestId, { toolNameAtRequest: EMOJI.repeat(81) });
+        return enqueueOutboxEvent(ctx, { eventType: "borrow_request.created", requestId, now: NOW });
       }),
     ).rejects.toMatchObject({ data: { code: "VALIDATION_ERROR" } });
     expect(await outboxRows(t)).toHaveLength(0);
@@ -436,18 +423,19 @@ describe("stored payload agrees with the row", () => {
     );
   });
 
-  it("never stores fields that are on the request document but not in the contract", async () => {
+  it("never stores fields that are not in the contract, whatever the input or the tool carries", async () => {
     const t = makeTest();
     const { requestId, ownerId, toolId } = await seed(t);
-    await t.run(async (ctx) => {
-      const request = await ctx.db.get(requestId);
-      if (request === null) throw new Error("missing request");
-      return enqueueOutboxEvent(ctx, {
+    await t.run(async (ctx) =>
+      enqueueOutboxEvent(ctx, {
         eventType: "borrow_request.created",
-        request: { ...request, email: "someone@example.test", description: "private description", condition: "good" } as never,
+        requestId,
         now: NOW,
-      });
-    });
+        // Extra input is ignored; the tool's description is private and is not read.
+        request: { email: "someone@example.test", description: "private description", condition: "good" },
+        email: "someone@example.test",
+      } as never),
+    );
     const [row] = await outboxRows(t);
     const json = JSON.stringify(row.payload);
     expect(json).not.toMatch(/email|example\.test|description|condition|private|toolId|ownerId|borrowerId/i);

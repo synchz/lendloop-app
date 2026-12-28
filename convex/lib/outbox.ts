@@ -1,4 +1,4 @@
-import type { DataModelFromSchemaDefinition, DocumentByName, GenericMutationCtx } from "convex/server";
+import type { DataModelFromSchemaDefinition, GenericMutationCtx } from "convex/server";
 import type { GenericId } from "convex/values";
 
 import { buildEventPayload, isOutboxEventType, type OutboxEventType } from "../domain/events";
@@ -13,10 +13,13 @@ import { throwDomainError } from "./validators";
  * state change and its event are committed together or not at all, and a
  * failure after this call rolls the event back with everything else.
  *
- * Policy: internal helper, not a public function. It takes the borrow request
- * document that the caller loaded and updated, never ids or contact data from
- * a client. The recipient, event id, dedupe key and payload are all derived
- * from that document by convex/domain/events.ts.
+ * Policy: internal helper, not a public function. It takes the id of the borrow
+ * request, never a request document, ids or contact data from a client. It loads
+ * the stored row itself with ctx.db.get, which in a mutation sees the caller's
+ * own earlier update in the same transaction, and refuses a missing row. The
+ * recipient, event id, dedupe key and payload are all derived from that stored
+ * row by convex/domain/events.ts, so nothing the caller holds in memory can
+ * reach the event.
  *
  * This helper does no network call, no scheduling and no delivery. A later
  * dispatcher reads pending rows through a signed endpoint.
@@ -30,14 +33,14 @@ import { throwDomainError } from "./validators";
  */
 
 type DataModel = DataModelFromSchemaDefinition<typeof schema>;
-type BorrowRequestDoc = DocumentByName<DataModel, "borrowRequests">;
 
 export type OutboxCtx = Pick<GenericMutationCtx<DataModel>, "db">;
 
 export type EnqueueInput = {
   eventType: OutboxEventType;
-  // The request as stored after the transition, so its status matches the event.
-  request: BorrowRequestDoc;
+  // The borrow request whose transition is being recorded. Its stored row, as
+  // it is after the transition, is the only source of the event.
+  requestId: GenericId<"borrowRequests">;
   // Epoch milliseconds, an integer.
   now: number;
 };
@@ -51,10 +54,14 @@ export type EnqueueResult = {
 };
 
 export async function enqueueOutboxEvent(ctx: OutboxCtx, input: EnqueueInput): Promise<EnqueueResult> {
-  const { eventType, request, now } = input;
-  if (!isOutboxEventType(eventType) || request === null || typeof request !== "object") {
+  const { eventType, now } = input;
+  if (!isOutboxEventType(eventType) || typeof input.requestId !== "string") {
     return throwDomainError("VALIDATION_ERROR");
   }
+  const requestId = ctx.db.normalizeId("borrowRequests", input.requestId);
+  if (requestId === null) return throwDomainError("VALIDATION_ERROR");
+  const request = await ctx.db.get(requestId);
+  if (request === null) return throwDomainError("VALIDATION_ERROR");
 
   const built = buildEventPayload({
     eventType,

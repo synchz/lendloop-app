@@ -18,6 +18,8 @@ export default defineConfig({
       "tests/public/**/*.test.ts",
       "tests/tools/**/*.test.ts",
       "tests/outbox/**/*.test.ts",
+      "tests/requests/**/*.test.ts",
+      "tests/loans/**/*.test.ts",
     ],
     server: {
       deps: {
