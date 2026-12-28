@@ -277,11 +277,15 @@ describe("REQ-033: a distinct command that conflicts with recorded state is 409 
     });
   });
 
+  // Changed on purpose by TASK-DISPATCH: a command now has an effect, so the first
+  // outcome moves the event (sent and exhausted are terminal). Each outcome is
+  // therefore sent to its own event instead of one after another to the same one.
   it.each(["pending", "delivering"] as const)("an event that is %s accepts any outcome", async (status) => {
     const t = makeTest();
-    await seedOutbox(t, "evt_known_1", status);
     for (const [n, change] of [{ outcome: "sent" }, failed, exhausted].entries()) {
-      const result = await answer(postSigned(t, PATHS.eventsWriteback, eventWritebackBody("evt_known_1", { ...change, idempotencyKey: `cmd-${n}` })));
+      const eventId = `evt_known_${n}`;
+      await seedOutbox(t, eventId, status);
+      const result = await answer(postSigned(t, PATHS.eventsWriteback, eventWritebackBody(eventId, { ...change, idempotencyKey: `cmd-${n}` })));
       expect(result.status).toBe(200);
     }
   });

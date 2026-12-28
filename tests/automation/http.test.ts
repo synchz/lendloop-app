@@ -373,12 +373,20 @@ describe("REQ-024-AC2/AC3: write-back answers and rows hold no personal data", (
     }
   });
 
-  it("does not change an outbox row", async () => {
+  // Changed on purpose by TASK-DISPATCH: the event write-back used to be validated
+  // and receipted only. It now applies the outcome to the outbox row (the dispatch
+  // tests in tests/dispatch/callback.test.ts cover every outcome).
+  it("applies a sent outcome to the outbox row and changes nothing else about it", async () => {
     const t = makeTest();
     await seedOutbox(t, "evt_known_1", "pending");
-    const before = await outbox(t);
+    const [before] = await outbox(t);
     await postSigned(t, PATHS.eventsWriteback, eventWritebackBody("evt_known_1"));
-    expect(await outbox(t)).toEqual(before);
+    const [after] = await outbox(t);
+    expect(after).toMatchObject({ status: "sent", providerRef: "ref-1" });
+    expect({ ...after, status: before.status, providerRef: undefined, updatedAt: before.updatedAt }).toEqual({
+      ...before,
+      providerRef: undefined,
+    });
   });
 });
 

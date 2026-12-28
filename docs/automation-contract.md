@@ -5,12 +5,12 @@ This document defines two things that belong to one contract:
 1. The **events** LendLoop records when a borrow request changes state, who each event is for, and the keys that keep each event unique (sections up to [Callers](#callers)).
 2. The **signed HTTP transport** between Convex and the automation service (n8n): headers, canonical JSON, signing, the four inbound endpoints, and the receipt and conflict rules that make retries safe (sections from [Signed transport](#signed-transport-version-1)).
 
-The event code lives in `convex/domain/events.ts` (pure rules), `convex/lib/outbox.ts` (insertion) and `convex/lib/validators.ts` (stored shape). The table is `notificationOutbox` in `convex/schema.ts`. The transport code lives in `convex/domain/canonicalJson.ts`, `convex/domain/automationContract.ts`, `convex/lib/signatures.ts`, `convex/http.ts` and `convex/automation.ts`. The delivery side (the dispatcher that reads the outbox and posts to n8n, and the n8n workflows themselves) is defined by later tasks; see [What each task adds](#what-each-task-adds).
+The event code lives in `convex/domain/events.ts` (pure rules), `convex/lib/outbox.ts` (insertion) and `convex/lib/validators.ts` (stored shape). The table is `notificationOutbox` in `convex/schema.ts`. The transport code lives in `convex/domain/canonicalJson.ts`, `convex/domain/automationContract.ts`, `convex/lib/signatures.ts`, `convex/http.ts` and `convex/automation.ts`. The delivery side (the dispatcher that claims outbox rows and posts them to n8n, the retry policy and the effect of the signed callback) is described in [Delivery](#delivery); its rules are in `convex/domain/dispatch.ts`, its functions in `convex/automation.ts` and its schedule in `convex/crons.ts`. The n8n workflows themselves are defined by later tasks; see [What each task adds](#what-each-task-adds).
 
 ## Principles
 
 - An event is written in the same Convex mutation as the state change that causes it. Both are committed together or neither is.
-- A mutation never calls n8n, `fetch` or any other service, and never schedules delivery. Recording the event is the only thing it does.
+- A lifecycle mutation (one that changes a borrow request) never calls n8n, `fetch` or any other service, and never schedules delivery. Recording the event is the only thing it does. Delivery is done by the separate internal functions described in [Delivery](#delivery).
 - Everything in an event is derived by the server from stored data. Nothing in it comes from the client or from n8n.
 - The same transition produces at most one event.
 - An event refers to people by user reference and role. It never holds contact data.
@@ -103,7 +103,7 @@ Convex has no integer validator for a plain number, so the stored shape uses `v.
 | `attemptCount` | `0` |
 | `nextAttemptAt` | the time of the transition, so the row is due at once |
 | `createdAt`, `updatedAt` | the time of the transition |
-| `lastErrorCode`, `providerRef`, `leaseOwner`, `leaseToken`, `leaseExpiresAt` | not set; later tasks fill them in during delivery |
+| `lastErrorCode`, `providerRef`, `leaseOwner`, `leaseToken`, `leaseExpiresAt` | not set; the dispatcher and the callback fill them in during delivery (see [Delivery](#delivery)) |
 
 `payload` is optional in the schema so that rows written before it existed stay valid. Every row the helper writes has one. The stored `payload` is a strict `v.object`, so Convex itself refuses an extra key such as `email` or `ownerId`.
 
@@ -190,7 +190,7 @@ Exactly four inbound routes, all `POST`. No `GET` route carries a signed body an
 | `POST /api/automation/v1/events/writeback` | n8n reports the delivery outcome of one outbox event. |
 | `POST /api/automation/v1/failures` | n8n's error workflow reports a failure. |
 
-The outbound request, Convex to n8n, is `POST /webhook/lendloop/v1/events` on the URL in `N8N_WEBHOOK_URL`, signed the same way with `signAutomationRequest` (`convex/lib/signatures.ts`). Its body is the event payload above. Responses are not signed; they travel over TLS and carry no data beyond the outcome.
+The outbound request, Convex to n8n, is `POST /webhook/lendloop/v1/events` on the address in `N8N_WEBHOOK_URL`, signed the same way with `signAutomationRequest` (`convex/lib/signatures.ts`). Its body is the event payload above. How it is sent, retried and answered is in [Delivery](#delivery). Responses are not signed; they travel over TLS and carry no data beyond the outcome.
 
 Every body has `schemaVersion: 1` and an `eventId`. Every body is an allowlist: an unlisted key is refused, never dropped. Nothing in any body is an owner, role, trusted flag, availability or overdue status.
 
@@ -226,26 +226,105 @@ The write-backs are applied by internal functions (`convex/automation.ts`) that 
 | --- | --- |
 | First valid command for the key | Applied once, receipt stored in the same transaction, `200` with the outcome. |
 | Same key, same canonical body | `200` with the stored outcome. Nothing is applied again, so a retry after a timeout is safe. A retry may carry a new timestamp and signature: the identity of a command is its body. |
+| Same key, same body, but an `events.writeback` receipt with no `effectVersion` | The receipt was written before the dispatcher existed and changed no row, so it cannot stand for the command. The command is applied now (it is idempotent) and the receipt is brought up to date (`effectVersion` 1) only if that succeeds. If the row has since reached a state the command contradicts, the answer is `409` `CALLBACK_STATE_CONFLICT` and the receipt is left alone. |
 | Same key, different canonical body | `409` `IDEMPOTENCY_KEY_REUSED`. Nothing changes. |
 | A distinct command that conflicts with recorded state | `409` `CALLBACK_STATE_CONFLICT`. Nothing changes and no receipt is stored, so the same command is evaluated again if retried. |
 
 The same key under another operation is a separate command. The state rules in this version:
 
-- **Event write-back**: an outbox event in a terminal state (`sent` or `exhausted`) cannot be moved. A distinct command whose outcome differs from that state is `CALLBACK_STATE_CONFLICT`; one that agrees is accepted. An unknown `eventId` is `EVENT_NOT_FOUND`. Events that are `pending` or `delivering` accept any outcome.
+- **Event write-back**: an outbox event in a terminal state (`sent` or `exhausted`) cannot be moved. A distinct command whose outcome differs from that state is `CALLBACK_STATE_CONFLICT`; one that agrees is accepted and changes nothing (a `sent` event may learn a provider reference it did not have, once). An unknown `eventId` is `EVENT_NOT_FOUND`. Events that are `pending` or `delivering` accept any outcome, and the outcome is applied to the row: see [The signed callback](#the-signed-callback).
 - **Reminder write-back**: one reminder per loan per UTC day, unique on `(requestId, reminderDateUtc)` in `overdueReminders`. The server derives overdue status itself: the request must exist (`REQUEST_NOT_FOUND`), be `approved` (or `returned` since) and have an end date before the reminder date. A returned loan is accepted only if its stored `returnedAt` is a finite integer and its UTC date is on or after the reminder date, so a loan returned on the reminder day is accepted; one returned earlier, or a returned row with no `returnedAt`, is `CALLBACK_STATE_CONFLICT`; a reminder dated after the server's UTC date is `INVALID_PAYLOAD`. A second reminder for the same loan and day under a different key is `CALLBACK_STATE_CONFLICT`.
-- **Failure report**: each distinct command stores one `automationFailures` row of ids and a stable error code.
+- **Failure report**: each distinct command stores one `automationFailures` row of ids and a stable error code. The `eventId` of the report is the outbox event it is about, so the report is found by event id (the admin listing joins on it). A report for an event the outbox does not know is still stored: nothing is dropped. A report never changes the outbox row.
 
 ### What each task adds
 
 This version (TASK-CONTRACT) is the foundation: transport, signing, canonical JSON, schemas, receipts and conflict rules for all four paths. The domain behaviour that plugs into `convex/automation.ts` without changing that foundation:
 
-- **TASK-DISPATCH**: the dispatcher that posts outbox events to n8n with `signAutomationRequest`, leases, attempts and retry timing, and the real `events/writeback` effect (moving the outbox row to `sent`, `exhausted` or back to a retry). Today a valid event write-back is validated and receipted, the terminal-state rule is enforced, and the outbox row is not changed.
+- **TASK-DISPATCH** (done, see [Delivery](#delivery)): the dispatcher that posts outbox events to n8n with `signAutomationRequest`, leases, attempts and retry timing, and the real `events/writeback` effect (moving the outbox row to `sent`, `exhausted` or back to a retry), with an admin view of what was given up on. Not done there: the n8n workflows, a manual replay of an exhausted event, and any live run against n8n.
 - **TASK-OVERDUE**: the overdue selection behind `overdue/query` (today an empty page), the 09:00 UTC cron, and the retry policy for a reminder that failed (today any second reminder for the same loan and day is a conflict).
 - **n8n workflow tasks**: the exported workflows. Before they are built, the n8n Code node must be shown to run the same canonical JSON, SHA-256 and HMAC against `golden-vectors.json`. That check, and the check that exports hold credential references only, are not done here.
 
+## Delivery
+
+Convex sends outbox events to n8n; n8n reports back. The rules are in `convex/domain/dispatch.ts` (pure), the functions in `convex/automation.ts` (all internal) and the schedule in `convex/crons.ts`. Nothing here is called from the browser, and a lifecycle mutation still never calls n8n.
+
+### Outbox states
+
+| Status | Meaning |
+| --- | --- |
+| `pending` | Waiting. Due when `nextAttemptAt` is not in the future. |
+| `delivering` | Claimed by a worker under a lease (`leaseOwner`, `leaseToken`, `leaseExpiresAt`). |
+| `sent` | Delivered to n8n (terminal). |
+| `exhausted` | Given up on (terminal). Holds a safe `lastErrorCode`. |
+
+### Claim and lease
+
+`automation:claimBatch` runs in one transaction. It takes at most **10** rows: delivering rows whose lease has expired (`leaseExpiresAt` at or before now) first, then pending rows that are due, oldest first. Each claimed row becomes `delivering` with `leaseOwner` `outbox-dispatcher`, a fresh opaque `leaseToken` (64 hex characters, the only use of randomness), `leaseExpiresAt` = now + **120 seconds**, and `attemptCount` + 1. It answers the claimed events with their tokens, and whether more work is due.
+
+- Reclaiming an expired lease does not create an event and does not reset `attemptCount`. A row whose fifth attempt never reported back is not tried a sixth time: it is exhausted with `LEASE_EXPIRED`.
+- The lease is not held through a wait. After a retryable failure the row goes back to `pending` with a later `nextAttemptAt` and the lease fields cleared.
+- **Fence.** `automation:completeDelivery` applies a result only if the row is still `delivering` and its `leaseToken` equals the worker's. A late result from an old lease, or for a row that has moved on, is ignored and changes nothing. A worker whose lease expired may still finish the row if nobody has claimed it since.
+- **Sweep.** `automation:sweepOutbox` runs every **60 seconds** (`convex/crons.ts`). It changes no row; it notices due work (a pending row whose wait is over, or an expired lease) and schedules a dispatch. A full batch also schedules the next dispatch at once. A retry is therefore sent at most about 60 seconds after its wait ends.
+
+### The dispatcher
+
+`automation:dispatchPending` is the only function that calls out. It claims a batch, then handles each claimed event in turn and reports each result as soon as it is known:
+
+1. **Untrusted row.** The stored payload is checked with `validateEventPayload`, and must be the event the row says it is (same event id and type). A missing or invalid payload is never sent: the row is exhausted with `PAYLOAD_INVALID`.
+2. **Configuration.** The address is `N8N_WEBHOOK_URL` (a name only in `.env.example`): the address of the n8n host, `http` or `https`, with no credentials, query or fragment, and either no path or exactly `/webhook/lendloop/v1/events`. The secret is `LENDLOOP_WEBHOOK_SECRET`. If either is missing or unusable **nothing is sent** and the row is released: back to `pending` with the attempt not counted, `lastErrorCode` `DELIVERY_NOT_CONFIGURED` and the next attempt in 5 minutes. This was chosen over a permanent failure so that a missing setting never exhausts an event; it stays visible as a `pending` row carrying that code, and is sent once the setting is fixed.
+3. **Request.** `POST <origin>/webhook/lendloop/v1/events`, signed with `signAutomationRequest`. The body is the validated stored payload as canonical JSON, byte for byte the same on every attempt; only the timestamp and signature change. Headers are the four contract headers. The request has a **10 second** timeout, and redirects are not followed.
+4. **Result.** The response status decides; the body is never read, stored or logged.
+
+Ten requests of at most 10 seconds fit inside one 120 second lease.
+
+### Retry policy
+
+Five attempts in all. A claim counts as an attempt.
+
+| Outcome of an attempt | Class | Result |
+| --- | --- | --- |
+| HTTP 2xx | delivered | `sent` |
+| Network failure | retryable | `DELIVERY_NETWORK_ERROR` |
+| Timeout | retryable | `DELIVERY_TIMEOUT` |
+| HTTP 408, 425, 429, 500, 502, 503, 504 | retryable | `HTTP_<status>` |
+| Any other status (other 4xx, other 5xx, 1xx, 3xx) | permanent | `HTTP_<status>`, exhausted at once |
+| Invalid stored payload | permanent | `PAYLOAD_INVALID`, exhausted at once |
+| Signing failure, unexpected dispatcher error | permanent (unknown class) | `SIGNING_FAILED` or `DELIVERY_FAILED`, exhausted at once |
+
+After failed attempt 1, 2, 3 and 4 the wait is **30 seconds, 2 minutes, 10 minutes, 30 minutes**, each with a deterministic jitter of plus or minus 10 percent derived from the event id and the attempt (no random source, so a test can predict every wait). After the fifth failed attempt the row is exhausted. The longest total wait is about 42 minutes. On 429 and 503 a valid `Retry-After` (whole seconds or an HTTP date) is honoured, capped at **60 minutes**; it never shortens the backoff (the wait is the longer of the two).
+
+A row stores a **safe failure code** only: upper case ASCII, at most 64 characters, from the table above. Never a response body, a header, a signature or exception text. The failure class shown to an admin is derived from the code: retryable codes are `transient`, permanent ones `permanent`, anything else `unknown`.
+
+### Timeout and retry keep the logical key
+
+A timeout does not mean the event was not delivered: n8n may have processed it. The retry is the same event: same row, same `eventId`, same `idempotencyKey` in the body, same body. No new row is created. n8n must de-duplicate on the `idempotencyKey` (or `eventId`), so one delivery record results however many requests were sent. The same holds when a worker dies after sending and its lease is reclaimed.
+
+### The signed callback
+
+`POST /api/automation/v1/events/writeback` now applies the outcome to the outbox row. The body has no lease token (n8n never holds one), so the rule is:
+
+- The callback is authenticated by its signature and acts on the event named by its `eventId`. It applies to a `pending` or `delivering` row whatever the lease says, and clears the lease, so a worker still in flight is fenced out: its later result carries a token the row no longer holds.
+- A terminal row is never moved (see [Receipts, idempotency and conflicts](#receipts-idempotency-and-conflicts)): a same-key replay answers `200` with the stored outcome, a distinct disagreeing command is `409` `CALLBACK_STATE_CONFLICT`.
+
+| Outcome | On a `pending` or `delivering` row |
+| --- | --- |
+| `sent` | Row becomes `sent`; `providerRef` kept if given; lease cleared. |
+| `exhausted` | Row becomes `exhausted` with the reported code; lease cleared. |
+| `failed` | The code is recorded. A `delivering` row counts as one failed attempt: back to `pending` with the backoff, or `exhausted` if it was the fifth. A `pending` row has no attempt in flight, so only the code is recorded. |
+
+Every successful callback answers `{ "ok": true, "outcome": "accepted" }`. Since the dispatcher marks a row `sent` as soon as n8n accepts the request (HTTP 2xx), a workflow that fails **after** accepting an event reports it to `POST /api/automation/v1/failures`, which records the failure against the event id without moving the row. A `failed` callback is for a delivery that n8n learns has failed while the row is still open.
+
+### Failures are visible
+
+- `automationFailures` rows (the error workflow's reports) carry the event id, failure class, stable code, workflow, execution and correlation ids and a time. They hold no secret and no payload.
+- Exhausted outbox rows hold the safe code, the attempt count and the times.
+- `admin:listDeliveryFailures` (admin only, read only) returns both: exhausted events (event id, event type, attempt count, failure code, failure class, created and exhausted times, correlation ids) and workflow failure reports (event id, event type and status when known, class, code, workflow, execution and correlation ids, time). Each list is newest first and bounded to 200 rows, with a `truncated` flag. It returns no payload, recipient, lease token, provider reference or secret. An anonymous caller is `UNAUTHENTICATED` and a signed-in non-admin is `FORBIDDEN`.
+- **Recovery** of an exhausted event (replaying it under its original event id and idempotency key) is not built. The admin powers are fixed by Decision 0004, so a replay needs an owner decision first. Until then an exhausted row is inspectable but not recoverable.
+
 ## Not in this version
 
-- The dispatcher, leases and retries, and the n8n workflows.
+- The n8n workflows, and any live delivery to n8n. The dispatcher has only been exercised against a mocked `fetch`.
+- A manual replay of an exhausted event.
 - Overdue reminder events, the overdue selection and the cron that creates them.
 - Any user-facing notification text.
 

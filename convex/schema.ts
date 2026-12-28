@@ -107,6 +107,10 @@ export default defineSchema({
   // SHA-256 of the canonical request body: the same key with the same hash
   // replays the stored outcome, the same key with another hash is refused.
   // Only successful (200) outcomes are stored. No body, secret or contact data.
+  // effectVersion is written for events.writeback receipts only: it says the
+  // outbox row was changed (or already agreed) when the receipt was stored.
+  // Receipts from before the dispatcher have none, so a replay applies the
+  // command again instead of trusting a receipt that changed nothing.
   automationReceipts: defineTable({
     operation: automationOperationValidator,
     idempotencyKey: v.string(),
@@ -115,6 +119,7 @@ export default defineSchema({
     responseStatus: v.number(),
     outcome: receiptOutcomeValidator,
     createdAt: v.number(),
+    effectVersion: v.optional(v.number()),
   })
     .index("by_operation_key", ["operation", "idempotencyKey"])
     .index("by_eventId", ["eventId"]),
