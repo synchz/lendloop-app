@@ -1,8 +1,9 @@
 # LendLoop: local reviewer route only. NOT for production.
 #
-# NOT RUN: Docker is not installed on the host where this file was written, so
-# neither the file nor the image tags have been tried. Report any failure as a
-# documentation defect.
+# Verified on a Linux Docker host (Docker 29.9.2, Compose v5.6.1) on commit
+# 14f359a: the config check passed, both images started, ports 5678 and 3000 were
+# bound to 127.0.0.1 only, and the three workflow imports succeeded. Report any
+# failure on another host as a documentation defect.
 #
 # Holds names only. Values come from your shell or an untracked .env file next to
 # this file. Convex is not in this file: run `npx convex dev` on the host.

@@ -47,9 +47,9 @@ All commands from the repository root.
 
 Sign-in note: the real Clerk sign-in journeys (`npm run test:e2e:clerk`) run against a Clerk development instance with three synthetic test users. They were extended to cover listings, a two-user request, approval, decline and return, the admin page, sign-out, the keyboard and axe on the signed-in pages; they passed 21 of 21 on `bc01eb2` (see the recorded results below); later commits change documentation only. The script refuses live Clerk keys (it names the setting, never the value). On a new device Clerk asks for an email verification code after the password; for test addresses of a development instance (`+clerk_test`) the journeys type Clerk's documented fixed test code. The signed-out pages, the redirects of protected routes and the accessibility checks of the signed-out pages have been run (see [Tests and checks](#tests-and-checks)).
 
-## Route B: Docker Compose for reviewers (written, **not run**)
+## Route B: Docker Compose for reviewers (verified on Linux Docker)
 
-**Docker is not installed on the host where this was written, so this route has never been run, and the image tags have not been pulled.** It is provided for a reviewer who has Docker, and any failure on first use is a documentation defect to report.
+**Verified on a Linux Docker host (Docker 29.9.2, Docker Compose v5.6.1) on `14f359a`.** See the recorded results below. It is provided for a reviewer who has Docker, and any failure on another host is a documentation defect to report.
 
 What it covers: `docker-compose.yml` runs **n8n 2.50.20** with the required settings and the workflow folder mounted read-only. An optional `web` profile builds the Next.js app from the `Dockerfile`. **Convex is not in the Compose file**: run it on the host as in Route A step 3 (`npx convex dev`), because the Convex backend image is not pinned here and was not tried.
 
@@ -68,6 +68,8 @@ docker compose config --quiet  # checks the file; it fails if a required name is
 
 # 3. n8n
 docker compose up -d n8n
+# On first boot n8n runs its database migrations. Wait until
+# http://127.0.0.1:5678/healthz/readiness returns 200 before the imports below.
 # Open http://127.0.0.1:5678 and create the owner account now, before the imports.
 docker compose exec n8n n8n import:workflow --input=/workflows/error-handler.json
 docker compose exec n8n n8n import:workflow --input=/workflows/request-notification.json
@@ -142,9 +144,16 @@ Live checks against local Convex and n8n 2.50.20 on `c0dbcec` (the 9 of 9 live i
 - The imported, active workflow was confirmed to use `0 9 * * *` in UTC; the 09:00 UTC firing itself was not observed. Static data persistence across an n8n restart, editor import with Error workflow rebinding, and a live 409 callback state conflict.
 - The public loading state and the minimal `publicTools:list` response.
 
+Route B (Docker Compose) on a Linux Docker host (Docker 29.9.2, Docker Compose v5.6.1) on `14f359a`:
+
+- `docker compose config --quiet` passed.
+- The `Dockerfile` (`node:24.24.0-bookworm-slim`) built, and `docker.n8n.io/n8nio/n8n:2.50.20` started, with `docker compose --profile web up -d --build`.
+- `ss -ltnp` showed ports `5678` (n8n) and `3000` (Next.js) bound to `127.0.0.1` only, with no `0.0.0.0` or `::` listener.
+- `http://127.0.0.1:5678/healthz` and `/healthz/readiness` returned 200 (`{"status":"ok"}`), and `http://127.0.0.1:3000/` returned 200 (`<title>LendLoop</title>`).
+- The three workflow imports (`error-handler.json`, `request-notification.json`, `daily-overdue.json`) succeeded once `/healthz/readiness` returned 200, after the first-boot migrations finished.
+
 ### Not run
 
-- Route B (Docker Compose): not run on the local development host, which has no Docker daemon. This is an accepted exception, with the verified Route A standing in. Anyone with a Docker host can run Route B using the documented steps.
 - Manual screen reader pass (NVDA, VoiceOver or JAWS): not run. This is an accepted exception. Automated keyboard and axe-core WCAG A/AA checks ran instead, and full WCAG conformance is not claimed.
 - Live execution of the manual Convex dashboard recovery procedure for an exhausted outbox row. It was verified by code inspection against `convex/schema.ts` and `convex/automation.ts`.
 

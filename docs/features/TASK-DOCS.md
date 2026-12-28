@@ -27,7 +27,7 @@ Wording is from the development plan. Evidence is the file that satisfies it; no
 | REQ-041-AC2 | Exports are importable and contain no secrets or populated credentials. | `npm run validate:workflows`; live import checked in earlier tasks on n8n 2.50.20. | Validator to be run on the head. |
 | REQ-041-AC3 | Workflow names, purpose and required credential setup are documented. | `n8n/README.md`. | Written. |
 | REQ-042-AC1 | Local prerequisites and setup are documented. | `README.md` Prerequisites and Route A. | Written. |
-| REQ-042-AC2 | Includes both Docker Compose and no-Docker local routes. | `README.md` Route A and Route B; `docker-compose.yml`. | Documented, but the Docker route has **not been run**. Accepting this criterion needs a reviewer or owner exception. |
+| REQ-042-AC2 | Includes both Docker Compose and no-Docker local routes. | `README.md` Route A and Route B; `docker-compose.yml`. | Documented, and the Docker route was verified on a Linux Docker host on `14f359a` (see Manual evidence). |
 | REQ-042-AC3 | Lists environment variables without values. | `README.md` environment variable names; `.env.example`. | Names only. |
 | REQ-042-AC4 | Explains architecture, security, data minimization and workflow import. | `docs/architecture.md`, `docs/security-and-data-minimization.md`, `n8n/README.md`. | Written. |
 | REQ-042-AC5 | Documents test and verification commands. | `README.md` Tests and checks. | Written. |
@@ -42,15 +42,15 @@ The coverage by goal part:
 | README | `README.md` | Written. |
 | Architecture, security, production note | `docs/architecture.md`, `docs/security-and-data-minimization.md`, `docs/production-note.md` | Written. |
 | No-Docker route | `README.md` Route A | Written; the pieces were run in earlier tasks (local Convex, local n8n 2.50.20); the sign-in step was not (no Clerk instance). |
-| Docker Compose reviewer route | `docker-compose.yml`, `Dockerfile`, `.dockerignore`, `README.md` Route B | Written, **not run**. |
+| Docker Compose reviewer route | `docker-compose.yml`, `Dockerfile`, `.dockerignore`, `README.md` Route B | Written, then verified on a Linux Docker host on `14f359a`. |
 | Environment names | `README.md`, `.env.example` | Names only, no values. |
 | Workflow import and recovery | `n8n/README.md` | Written. |
 | Commands | `README.md` Tests and checks | Written; each with what it needs. |
-| No paid dependencies, no claim of untested Docker | all | Free or self-hosted tiers only; the Docker text says "not run" in each place. |
+| No paid dependencies, no claim of untested Docker | all | Free or self-hosted tiers only; the Docker text records only what was run. |
 
 ## What was implemented
 
-- `README.md`: what the app does; prerequisites with versions; Route A (install, env names, local Convex, Clerk development instance, local n8n import, run); Route B (Docker Compose, marked not run, with why host networking is used); environment variable names by place; each check command with what it needs; recorded results on `a973859`; checks not run; data minimization; known limits.
+- `README.md`: what the app does; prerequisites with versions; Route A (install, env names, local Convex, Clerk development instance, local n8n import, run); Route B (Docker Compose, verified on `14f359a`, with why host networking is used); environment variable names by place; each check command with what it needs; recorded results on `a973859`; checks not run; data minimization; known limits.
 - `docker-compose.yml`: n8n 2.50.20 with the required settings, the exports mounted read-only, a named volume, `${NAME:?}` references for the three required names (`LENDLOOP_WEBHOOK_SECRET`, `LENDLOOP_CONVEX_SITE_URL` and `N8N_ENCRYPTION_KEY`), and an optional `web` profile. No secret value. `N8N_ENCRYPTION_KEY` is a required name. `Dockerfile` (Node 24.24.0, no secret baked in, runs as a non-root user) and `.dockerignore` (excludes env files, `.git`, local editor and tool settings and build output).
 - `docs/architecture.md`: structure, request flow, rules, environments. Replaces the setup-time text.
 - `docs/security-and-data-minimization.md`: adds sign-in and authorization scope, the unrun Clerk journeys, the pending limit wording and a list of limits that affect safety.
@@ -60,7 +60,7 @@ The coverage by goal part:
 
 ## Out of scope and known limits
 
-- **The Docker route has not been run.** Docker is not installed on the host where these documents were written. The image tags `docker.n8n.io/n8nio/n8n:2.50.20` and `node:24.24.0-bookworm-slim` were not pulled and not checked for existence. `docker compose config --quiet` was not run. REQ-042-AC2 is documented, but accepting it needs a reviewer or owner exception.
+- **Historical, when this task was written: the Docker route had not been run.** Route B was verified later on `14f359a` (see Manual evidence). Docker is not installed on the host where these documents were written. The image tags `docker.n8n.io/n8nio/n8n:2.50.20` and `node:24.24.0-bookworm-slim` were not pulled and not checked for existence. `docker compose config --quiet` was not run.
 - Convex is not in the Compose file: the backend image was not pinned or tried. Compose uses host networking, which works on Linux only.
 - Real Clerk sign-in was not run by this task. The Clerk JWT template steps follow Clerk's documented flow and were not tried by this task. The signed-in journeys were extended later by [TASK-FINAL-FOLLOWUP](TASK-FINAL-FOLLOWUP.md); no result for them is recorded here.
 - The README's `npx convex dev` description (local deployment with no account, printed addresses) is from earlier local runs and Convex's documented behaviour, not re-run here.
@@ -77,14 +77,14 @@ Results on commit `a973859` (TASK-QUALITY): unit 5698, Convex 3052, integration 
 Manual evidence:
 
 - The clean checkout reproduction of Route A ran on `main` at `a602a6c` and passed.
-- Still to be recorded: Route B on a Linux host with Docker, or an owner exception. **The Docker route has not been run.**
+- Route B was verified on a Linux Docker host (Docker 29.9.2, Docker Compose v5.6.1) on `14f359a`: `docker compose config --quiet` passed, the images built and started, `ss -ltnp` showed ports 5678 and 3000 bound to `127.0.0.1` only, the health checks returned 200, and all three workflow imports succeeded once `/healthz/readiness` returned 200.
 - Still to be recorded: a read of `docs/production-note.md` against the list in REQ-043-AC2.
 - REQ-040-AC3: the tracked guidance files are removed by [TASK-FINAL-FOLLOWUP](TASK-FINAL-FOLLOWUP.md).
 - Real Clerk sign-in journeys with a development instance and three test users: extended by the follow-up; no result is recorded here.
 
 ## Follow-ups
 
-- Run Route B once on a host with Docker; correct the file and the README from what happens, and then change "not run".
+- Done: Route B was run on a Linux Docker host on `14f359a`; the README now says to wait for `/healthz/readiness` before the imports.
 - Record the result of `npm run test:e2e:clerk` with the Clerk development instance and the three test users, and update the sign-in notes from it.
 - Decide whether CI should also run `test:integration` and `validate:workflows`.
 - Pin and add a Convex backend image to Compose if a fully containerised route is wanted.
