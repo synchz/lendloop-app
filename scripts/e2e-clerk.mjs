@@ -29,12 +29,20 @@
  * "_live_") is refused: the script prints the setting name only, never its value, and
  * exits with 1. This check comes first, before the check for missing settings.
  *
- * Playwright is started with PLAYWRIGHT_NO_COPY_PROMPT=1, so a failing test writes no
- * error-context.md: that file holds an ARIA snapshot of the page, which can include
- * what was typed into the sign-in form. Trace, video and screenshot are off in
- * playwright.config.ts for the same reason.
+ * A failed browser test can leave files behind that hold an ARIA snapshot of the page,
+ * and a snapshot of the sign-in form can include what was typed into it. Three
+ * measures keep credentials out of them:
+ *   - Playwright is started with PLAYWRIGHT_NO_COPY_PROMPT=1, which turns off
+ *     Playwright's fallback page snapshot for a failed test.
+ *   - signInAs (tests/e2e/clerk/support.ts) uses no locator assertion while
+ *     credentials are on the sign-in form, so no matcher snapshot can capture them;
+ *     if signing in fails, it leaves the form for about:blank before failing.
+ *   - This script removes Playwright's test-results directory after every run,
+ *     passed or failed.
+ * Trace, video and screenshot are off in playwright.config.ts for the same reason.
  */
 import { spawnSync } from "node:child_process";
+import { rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -83,7 +91,8 @@ export function liveKeySettings(env) {
 
 /**
  * The environment Playwright is started with: the environment of this command, the
- * clerk mode, and PLAYWRIGHT_NO_COPY_PROMPT=1 so no error-context.md is written.
+ * clerk mode, and PLAYWRIGHT_NO_COPY_PROMPT=1, which turns off Playwright's fallback
+ * page snapshot for a failed test.
  * @param {Record<string, string | undefined>} env
  * @returns {Record<string, string | undefined>}
  */
@@ -120,15 +129,21 @@ function main() {
     process.stderr.write("test:e2e:clerk failed: @playwright/test is not installed (run npm ci).\n");
     return 1;
   }
-  const result = spawnSync(process.execPath, [cli, "test", "--project=clerk"], {
-    stdio: "inherit",
-    env: playwrightEnvironment(process.env),
-  });
-  if (result.error !== undefined || result.status === null) {
-    process.stderr.write("test:e2e:clerk failed: Playwright could not be started.\n");
-    return 1;
+  try {
+    const result = spawnSync(process.execPath, [cli, "test", "--project=clerk"], {
+      stdio: "inherit",
+      env: playwrightEnvironment(process.env),
+    });
+    if (result.error !== undefined || result.status === null) {
+      process.stderr.write("test:e2e:clerk failed: Playwright could not be started.\n");
+      return 1;
+    }
+    return result.status;
+  } finally {
+    // Whatever Playwright wrote for this run (outputDir "test-results" in
+    // playwright.config.ts) is removed, whether the run passed or failed.
+    rmSync(resolve(fileURLToPath(import.meta.url), "../../test-results"), { recursive: true, force: true });
   }
-  return result.status;
 }
 
 const isMain = process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url);

@@ -12,8 +12,9 @@ import { liveKeySettings, playwrightEnvironment } from "../../scripts/e2e-clerk.
  * Playwright (npm run test:e2e, test:a11y, test:e2e:clerk); this file runs in Vitest and
  * checks the wiring: the scripts, that Vitest never picks a Playwright spec up, that
  * the keyless app is forced, that the real-Clerk entry point fails, with names only,
- * when its settings are missing or a live Clerk key is set, and that it starts
- * Playwright with no error-context file.
+ * when its settings are missing or a live Clerk key is set, that it starts Playwright
+ * with PLAYWRIGHT_NO_COPY_PROMPT=1 and removes test-results after every run, and that
+ * signInAs uses no locator assertion while credentials are on the sign-in form.
  */
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
@@ -249,7 +250,7 @@ describe("npm run test:e2e:clerk refuses a live Clerk key", () => {
   });
 });
 
-describe("npm run test:e2e:clerk starts Playwright with no error-context file", () => {
+describe("npm run test:e2e:clerk keeps credentials out of what a failed run leaves behind", () => {
   it("sets PLAYWRIGHT_NO_COPY_PROMPT to 1 and the clerk mode, and keeps the rest of the environment", () => {
     const env = playwrightEnvironment({ PATH: "/synthetic/bin" });
     expect(env.PLAYWRIGHT_NO_COPY_PROMPT).toBe("1");
@@ -287,6 +288,51 @@ describe("npm run test:e2e:clerk starts Playwright with no error-context file", 
     const config = read("playwright.config.ts");
     expect(config).toContain("PLAYWRIGHT_NO_COPY_PROMPT=1 in scripts/e2e-clerk.mjs");
     expect(config.indexOf("PLAYWRIGHT_NO_COPY_PROMPT")).toBeLessThan(config.indexOf('trace: "off"'));
+  });
+
+  it("removes test-results in a finally block after the Playwright run, passed or failed", () => {
+    const script = read("scripts/e2e-clerk.mjs");
+    const run = script.indexOf("spawnSync(process.execPath");
+    expect(run).toBeGreaterThan(-1);
+    const tryAt = script.lastIndexOf("try {", run);
+    const finallyAt = script.indexOf("} finally {", run);
+    expect(tryAt, "the Playwright run is inside a try block").toBeGreaterThan(-1);
+    expect(script.slice(tryAt, run), "nothing but the run opens the try block").not.toMatch(/\}/);
+    expect(finallyAt, "the try block has a finally block").toBeGreaterThan(run);
+    const cleanup = script.slice(finallyAt, script.indexOf("\n  }\n", finallyAt));
+    expect(cleanup).toMatch(
+      /rmSync\(\s*resolve\(\s*fileURLToPath\(import\.meta\.url\),\s*"\.\.\/\.\.\/test-results"\s*\),\s*\{\s*recursive: true,\s*force: true\s*\}\s*\)/,
+    );
+  });
+});
+
+describe("signInAs uses no locator assertion while credentials are on the sign-in form", () => {
+  const support = read("tests/e2e/clerk/support.ts");
+  const start = support.indexOf("export async function signInAs(");
+  const end = support.indexOf("\n}\n", start);
+  const body = support.slice(start, end);
+
+  it("has no expect( between the first fill(setting( and the wait for /dashboard", () => {
+    expect(start).toBeGreaterThan(-1);
+    const firstFill = body.indexOf("fill(setting(");
+    const dashboardWait = body.lastIndexOf('waitForURL("**/dashboard"');
+    expect(firstFill, "signInAs fills a setting").toBeGreaterThan(-1);
+    expect(dashboardWait, "signInAs waits for /dashboard after the first fill").toBeGreaterThan(firstFill);
+    expect(body.slice(firstFill, dashboardWait)).not.toContain("expect(");
+  });
+
+  it("leaves the sign-in form before failing, and checks the dashboard only after reaching it", () => {
+    const firstFill = body.indexOf("fill(setting(");
+    const tryAt = body.indexOf("try {");
+    const catchAt = body.indexOf("} catch {");
+    const dashboardWait = body.lastIndexOf('waitForURL("**/dashboard"');
+    expect(tryAt).toBeGreaterThan(-1);
+    expect(tryAt).toBeLessThan(firstFill);
+    expect(catchAt).toBeGreaterThan(dashboardWait);
+    const handler = body.slice(catchAt, body.indexOf("expect(dashboard).toBeVisible()"));
+    expect(handler).toContain('page.goto("about:blank")');
+    expect(handler).toMatch(/throw new Error\(`signInAs\(\$\{user\}\) did not reach \/dashboard`\)/);
+    expect(body.indexOf("expect(dashboard).toBeVisible()")).toBeGreaterThan(catchAt);
   });
 });
 

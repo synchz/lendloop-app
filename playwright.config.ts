@@ -110,9 +110,11 @@ export default defineConfig({
     baseURL,
     headless: true,
     // Nothing is recorded: a trace, video or screenshot of a sign-in could hold credentials.
-    // In the real Clerk run, the error-context.md that Playwright writes for a failed test
-    // (an ARIA snapshot of the page, which can include typed form values) is also turned
-    // off, by PLAYWRIGHT_NO_COPY_PROMPT=1 in scripts/e2e-clerk.mjs.
+    // A failed test can also leave an ARIA snapshot of the page, which can include typed
+    // form values. In the real Clerk run, PLAYWRIGHT_NO_COPY_PROMPT=1 in scripts/e2e-clerk.mjs
+    // disables Playwright's fallback page snapshot, signInAs (tests/e2e/clerk/support.ts)
+    // avoids locator assertions while credentials are on the sign-in form, and
+    // scripts/e2e-clerk.mjs deletes test-results after every run.
     trace: "off",
     video: "off",
     screenshot: "off",

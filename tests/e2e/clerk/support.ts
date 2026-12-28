@@ -57,35 +57,49 @@ const CLERK_TEST_VERIFICATION_CODE = "424242";
  * Fills the real Clerk sign-in form: identifier, continue, password, continue. When
  * Clerk then asks to verify the device ("Check your email"), it types the test code.
  * Ends on /dashboard.
+ *
+ * While credentials are on the sign-in form, no locator assertion (`expect`) is used:
+ * a failing locator assertion records an ARIA snapshot of the whole page, which can
+ * include the values typed into the form. Those steps only wait (`waitFor`,
+ * `waitForURL`). If they fail, the page is replaced by about:blank and the error
+ * names the user key only, never a setting value.
  */
 export async function signInAs(page: Page, user: TestUser): Promise<void> {
   const [emailVar, passwordVar] = USERS[user];
   await page.goto("/sign-in");
   await expect(page.getByRole("heading", { level: 1, name: "Sign in" })).toBeVisible();
-  await page.getByLabel(/email address|username/i).first().fill(setting(emailVar));
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
-  await page.getByLabel("Password", { exact: true }).fill(setting(passwordVar));
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
 
   const dashboard = page.getByRole("heading", { level: 1, name: "Dashboard" });
   const codeField = page.getByRole("textbox", { name: "Enter verification code" });
-  await expect(dashboard.or(codeField).first()).toBeVisible({ timeout: 30_000 });
+  try {
+    await page.getByLabel(/email address|username/i).first().fill(setting(emailVar));
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await page.getByLabel("Password", { exact: true }).fill(setting(passwordVar));
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
 
-  if (await codeField.isVisible()) {
-    await codeField.click();
-    await codeField.pressSequentially(CLERK_TEST_VERIFICATION_CODE, { delay: 50 });
-    // Clerk sends the code once the last digit is typed. If the instance shows a
-    // Continue button instead, use it.
-    const reached = await page
-      .waitForURL("**/dashboard", { timeout: 10_000 })
-      .then(() => true)
-      .catch(() => false);
-    if (!reached) {
-      const next = page.getByRole("button", { name: "Continue", exact: true });
-      if (await next.isVisible()) await next.click();
+    await dashboard.or(codeField).first().waitFor({ state: "visible", timeout: 30_000 });
+
+    if (await codeField.isVisible()) {
+      await codeField.click();
+      await codeField.pressSequentially(CLERK_TEST_VERIFICATION_CODE, { delay: 50 });
+      // Clerk sends the code once the last digit is typed. If the instance shows a
+      // Continue button instead, use it.
+      const reached = await page
+        .waitForURL("**/dashboard", { timeout: 10_000 })
+        .then(() => true)
+        .catch(() => false);
+      if (!reached) {
+        const next = page.getByRole("button", { name: "Continue", exact: true });
+        if (await next.isVisible()) await next.click();
+      }
     }
+    await page.waitForURL("**/dashboard", { timeout: 30_000 });
+  } catch {
+    // Leave the sign-in form before failing, so nothing recorded for the failure can
+    // show what was typed into it.
+    await page.goto("about:blank").catch(() => {});
+    throw new Error(`signInAs(${user}) did not reach /dashboard`);
   }
-  await page.waitForURL("**/dashboard", { timeout: 30_000 });
   await expect(dashboard).toBeVisible();
 }
 
