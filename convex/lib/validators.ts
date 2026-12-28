@@ -48,6 +48,44 @@ export const outboxStatusValidator = v.union(
   v.literal("exhausted"),
 );
 
+/*
+ * Notification event contract v1. The literals mirror convex/domain/events.ts
+ * and a test keeps them identical.
+ *
+ * v.object rejects any key that is not listed, so a stored payload cannot carry
+ * contact data or extra ids. Convex has no integer validator for plain numbers:
+ * occurredAt is a v.number() here and the enqueue helper (validateEventPayload)
+ * refuses anything that is not an integer before it is stored.
+ */
+export const outboxEventTypeValidator = v.union(
+  v.literal("borrow_request.created"),
+  v.literal("borrow_request.approved"),
+  v.literal("borrow_request.declined"),
+  v.literal("borrow_request.returned"),
+);
+
+export const recipientRoleValidator = v.union(v.literal("lender"), v.literal("borrower"));
+
+export const outboxPayloadValidator = v.object({
+  schemaVersion: v.literal(1),
+  eventId: v.string(),
+  eventType: outboxEventTypeValidator,
+  occurredAt: v.number(),
+  request: v.object({
+    id: v.string(),
+    toolName: v.string(),
+    category: categoryValidator,
+    startDate: v.string(),
+    endDate: v.string(),
+    status: borrowStatusValidator,
+  }),
+  recipient: v.object({
+    userId: v.string(),
+    role: recipientRoleValidator,
+  }),
+  idempotencyKey: v.string(),
+});
+
 // Tool content supplied by the owner. Length and text rules: validateToolInput.
 const toolContentArgs = {
   name: v.string(),
