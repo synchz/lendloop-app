@@ -47,7 +47,7 @@ recipient: { userId: string, role: "lender" | "borrower" }
 
 Choice for `eventId`: it is derived from the dedupe key, not generated and stored. A derived id is the same on every attempt, needs no randomness inside a mutation, and can be checked against the payload. Because the event types are a fixed list, two different transitions can never share an id.
 
-A request id used in a key must be 1 to 128 printable ASCII characters with no spaces and no `:`. Anything else is refused.
+A request id used in a key, and a recipient user id, must be 1 to 128 printable ASCII characters with no spaces, no `:` and no `.`. Anything else is refused. The dot is refused because the event id writes both `.` and `:` as `_`, so `a.b` and `a_b` would otherwise share an event id. Convex ids are alphanumeric, so real ids are unaffected.
 
 A request is created once and then follows either `pending` to `approved` to `returned` or `pending` to `declined`, so each event type happens at most once per request. A repeated attempt to record the same event does nothing.
 
@@ -79,7 +79,7 @@ Rules enforced when the payload is built, in `validateEventPayload`:
 
 - `schemaVersion` is the number `1`.
 - `occurredAt` is a non-negative safe integer. Fractions, text, `NaN` and infinity are refused.
-- `toolName` is 1 to 80 characters, `category` is a known category, both dates are real calendar dates and `endDate` is on or after `startDate`.
+- `toolName` is 1 to 80 characters, counted in Unicode code points (so 80 emoji are accepted and 81 are refused), `category` is a known category, both dates are real calendar dates and `endDate` is on or after `startDate`.
 - `request.status` and `recipient.role` must agree with `eventType`, and `eventId` and `idempotencyKey` must equal the derived keys.
 - No owner id, borrower id, email address, phone number, description, condition or other field is present. The owner and borrower ids are used only to pick the recipient and are not copied into the payload.
 

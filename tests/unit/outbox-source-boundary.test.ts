@@ -70,7 +70,7 @@ describe("convex/lib/outbox.ts", () => {
 
 describe("convex/domain/events.ts", () => {
   it("imports no framework and only sibling domain modules", () => {
-    expect(importsOf(rules).sort()).toEqual(["./catalog", "./dates", "./errors"]);
+    expect(importsOf(rules).sort()).toEqual(["./catalog", "./dates", "./errors", "./text"]);
   });
 
   it("makes no network call, schedules nothing and reads no clock, environment or randomness", () => {

@@ -88,7 +88,7 @@ describe("request id boundaries", () => {
     ["128 characters", "x".repeat(128)],
     ["the first printable character", "!"],
     ["the last printable character", "~"],
-    ["a dot inside", "a.b"],
+    ["an underscore inside", "a_b"],
   ])("accepts %s", (_name, id) => {
     expect(dedupeKeyFor("borrow_request.created", id)).toEqual({ ok: true, value: `borrow_request.created:${id}` });
     expect(buildEventPayload(input("borrow_request.created", id)).ok).toBe(true);
@@ -97,6 +97,8 @@ describe("request id boundaries", () => {
   it.each([
     ["129 characters", "x".repeat(129)],
     ["the separator", ":"],
+    ["a dot inside", "a.b"],
+    ["a lone dot", "."],
     ["a delete character", "a\x7Fb"],
     ["a tab", "a\tb"],
     ["a leading space", " a"],
@@ -117,7 +119,7 @@ describe("request id boundaries", () => {
   });
 
   it("refuses a recipient user id outside the same rules", () => {
-    for (const userId of ["", "a:b", "a b", "x".repeat(129), 5 as never, null as never]) {
+    for (const userId of ["", "a:b", "a.b", "a b", "x".repeat(129), 5 as never, null as never]) {
       expect(recipientFor("borrow_request.created", { ownerId: userId, borrowerId: BORROWER })).toEqual(REFUSED);
       expect(recipientFor("borrow_request.approved", { ownerId: OWNER, borrowerId: userId })).toEqual(REFUSED);
     }
@@ -129,6 +131,53 @@ describe("request id boundaries", () => {
   it("does not look at the other party's id when picking a recipient", () => {
     expect(recipientFor("borrow_request.created", { ownerId: OWNER, borrowerId: "" }).ok).toBe(true);
     expect(recipientFor("borrow_request.approved", { ownerId: "", borrowerId: BORROWER }).ok).toBe(true);
+  });
+});
+
+describe("request ids that differ only by a dot or an underscore", () => {
+  it("refuses a.b and accepts a_b, so two ids can never share an event id", () => {
+    expect(eventIdFor("borrow_request.created", "a.b")).toEqual(REFUSED);
+    const underscore = eventIdFor("borrow_request.created", "a_b");
+    expect(underscore).toEqual({ ok: true, value: "evt_borrow_request_created_a_b" });
+  });
+
+  it("refuses a payload whose request id or recipient id holds a dot", () => {
+    const a = clone();
+    (a.request as Record<string, unknown>).id = "a.b";
+    expect(validateEventPayload(a)).toEqual(REFUSED);
+    const b = clone();
+    (b.recipient as Record<string, unknown>).userId = "a.b";
+    expect(validateEventPayload(b)).toEqual(REFUSED);
+  });
+});
+
+describe("tool name length is counted in code points", () => {
+  const EMOJI = "\u{1F6E0}"; // one code point, two UTF-16 units
+
+  function withToolName(toolName: string) {
+    const base = input();
+    return { ...base, request: { ...base.request, toolName } };
+  }
+
+  it("accepts 80 astral code points and refuses 81", () => {
+    expect(EMOJI.repeat(80).length).toBe(160);
+    expect(buildEventPayload(withToolName(EMOJI.repeat(80))).ok).toBe(true);
+    expect(buildEventPayload(withToolName(EMOJI.repeat(81)))).toEqual(REFUSED);
+  });
+
+  it("validates a payload the same way", () => {
+    const ok80 = clone();
+    (ok80.request as Record<string, unknown>).toolName = EMOJI.repeat(80);
+    expect(validateEventPayload(ok80).ok).toBe(true);
+    const bad81 = clone();
+    (bad81.request as Record<string, unknown>).toolName = EMOJI.repeat(81);
+    expect(validateEventPayload(bad81)).toEqual(REFUSED);
+  });
+
+  it("still accepts 80 and refuses 81 plain characters, and refuses an empty name", () => {
+    expect(buildEventPayload(withToolName("x".repeat(80))).ok).toBe(true);
+    expect(buildEventPayload(withToolName("x".repeat(81)))).toEqual(REFUSED);
+    expect(buildEventPayload(withToolName(""))).toEqual(REFUSED);
   });
 });
 

@@ -373,6 +373,45 @@ describe("refusals write nothing", () => {
   });
 });
 
+describe("tool name snapshot is counted in code points", () => {
+  const EMOJI = "\u{1F6E0}";
+
+  it("stores a snapshot of 80 astral code points", async () => {
+    const t = makeTest();
+    const { requestId } = await seed(t);
+    const toolNameAtRequest = EMOJI.repeat(80);
+    const result = await t.run(async (ctx) => {
+      const request = await ctx.db.get(requestId);
+      if (request === null) throw new Error("missing request");
+      return enqueueOutboxEvent(ctx, {
+        eventType: "borrow_request.created",
+        request: { ...request, toolNameAtRequest },
+        now: NOW,
+      });
+    });
+    expect(result.inserted).toBe(true);
+    const [row] = await outboxRows(t);
+    expect(row.payload).toMatchObject({ request: { toolName: toolNameAtRequest } });
+  });
+
+  it("refuses a snapshot of 81 astral code points and writes nothing", async () => {
+    const t = makeTest();
+    const { requestId } = await seed(t);
+    await expect(
+      t.run(async (ctx) => {
+        const request = await ctx.db.get(requestId);
+        if (request === null) throw new Error("missing request");
+        return enqueueOutboxEvent(ctx, {
+          eventType: "borrow_request.created",
+          request: { ...request, toolNameAtRequest: EMOJI.repeat(81) },
+          now: NOW,
+        });
+      }),
+    ).rejects.toMatchObject({ data: { code: "VALIDATION_ERROR" } });
+    expect(await outboxRows(t)).toHaveLength(0);
+  });
+});
+
 describe("stored payload agrees with the row", () => {
   it.each(OUTBOX_EVENT_TYPES)("for %s: status, role, keys and event type match", async (eventType) => {
     const t = makeTest();

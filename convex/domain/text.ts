@@ -42,7 +42,7 @@ function hasControlCharacter(value: string, allowed: string = ""): boolean {
   return false;
 }
 
-function codePointLength(value: string): number {
+export function codePointLength(value: string): number {
   return Array.from(value).length;
 }
 

@@ -26,6 +26,7 @@
 import { BORROW_STATUSES, LIMITS, TOOL_CATEGORIES, type BorrowStatus, type ToolCategory } from "./catalog";
 import { inclusiveDays, isValidDateString } from "./dates";
 import { fail, ok, type Result } from "./errors";
+import { codePointLength } from "./text";
 
 export const OUTBOX_EVENT_TYPES = [
   "borrow_request.created",
@@ -91,8 +92,9 @@ const PAYLOAD_KEYS = [
 const REQUEST_KEYS = ["category", "endDate", "id", "startDate", "status", "toolName"] as const;
 const RECIPIENT_KEYS = ["role", "userId"] as const;
 
-// Printable ASCII without spaces, and without the key separator.
-const SAFE_ID = /^[\x21-\x39\x3B-\x7E]{1,128}$/;
+// Printable ASCII without spaces, without the key separator ":" and without "."
+// (the event id writes both as "_", so "a.b" and "a_b" would collide).
+const SAFE_ID = /^[\x21-\x2D\x2F-\x39\x3B-\x7E]{1,128}$/;
 
 const invalid = () => fail("VALIDATION_ERROR");
 
@@ -184,7 +186,9 @@ export function validateEventPayload(value: unknown): Result<OutboxEventPayload>
   if (!isRecord(request) || !hasExactKeys(request, REQUEST_KEYS)) return invalid();
   const { id, toolName, category, startDate, endDate, status } = request;
   if (!isSafeId(id)) return invalid();
-  if (typeof toolName !== "string" || toolName.length < 1 || toolName.length > LIMITS.TOOL_NAME_MAX) return invalid();
+  if (typeof toolName !== "string") return invalid();
+  const toolNameLength = codePointLength(toolName);
+  if (toolNameLength < 1 || toolNameLength > LIMITS.TOOL_NAME_MAX) return invalid();
   if (!isCategory(category)) return invalid();
   if (!validRange(startDate, endDate)) return invalid();
   if (!isBorrowStatus(status) || status !== REQUEST_STATUS_FOR[eventType]) return invalid();
