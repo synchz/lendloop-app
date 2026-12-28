@@ -9,7 +9,11 @@ export type AuthEnv = Readonly<Record<string, string | undefined>>;
 
 export const DEFAULT_SIGN_IN_PATH = "/sign-in";
 export const AFTER_SIGN_IN_PATH = "/dashboard";
-export const PROTECTED_PATH_PREFIXES: readonly string[] = ["/dashboard"];
+export const PROTECTED_PATH_PREFIXES: readonly string[] = [
+  "/dashboard",
+  "/tools",
+  "/my-listings",
+];
 
 function present(value: string | undefined): boolean {
   return typeof value === "string" && value.trim() !== "";

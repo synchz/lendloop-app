@@ -8,3 +8,4 @@ One note per task. Each note uses the same sections: Requirement, Use cases, Acc
 | TASK-IDENTITY | [Sign-in and identity](TASK-IDENTITY-identity.md) |
 | TASK-DOMAIN | [Lending rules, stable errors and reserved data model](TASK-DOMAIN-domain.md) |
 | TASK-PUBLIC | [Public page and available tool list](TASK-PUBLIC.md) |
+| TASK-TOOLS | [Listings, discovery and My listings](TASK-TOOLS.md) |
