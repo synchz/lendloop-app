@@ -506,11 +506,15 @@ describe("REQ-012-AC2/AC3/AC4/AC5, REQ-022: remove is a soft, owner-only change"
     const w = setup();
     const id = await create(w.userA);
     await w.userA.mutation(anyApi.tools.remove, { toolId: id });
+    const firstRemovedAt = (await toolRow(w.t, id))?.removedAt;
+    // The test runtime commits at least 1 ms after the previous transaction.
+    expect(firstRemovedAt).toBeGreaterThanOrEqual(NOON);
+    expect(firstRemovedAt).toBeLessThanOrEqual(NOON + 5);
     vi.setSystemTime(NOON + 9_000);
     await expect(w.userA.mutation(anyApi.tools.remove, { toolId: id })).rejects.toMatchObject(
       NOT_FOUND,
     );
-    expect((await toolRow(w.t, id))?.removedAt).toBe(NOON);
+    expect((await toolRow(w.t, id))?.removedAt).toBe(firstRemovedAt);
   });
 
   it("rejects forged owner or status arguments", async () => {
