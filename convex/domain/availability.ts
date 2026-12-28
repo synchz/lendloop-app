@@ -8,8 +8,9 @@
  * - Pending requests do not reserve a tool and may overlap each other.
  * - Only approved loans block overlapping requests.
  * - An approved loan whose end date is before today and that is not returned is
- *   overdue. It makes the tool unavailable and blocks every new request and
- *   approval for that tool until it is returned.
+ *   overdue. It makes the tool unavailable and blocks every approval for that
+ *   tool, including future ranges, until it is returned. Request creation is
+ *   not blocked by it; creation only rejects overlap with approved loans.
  * - A future approved loan does not make the tool unavailable today.
  */
 import { LIMITS, type BorrowStatus, type ToolStatus } from "./catalog";
@@ -82,19 +83,25 @@ export function isToolCurrentlyAvailable(input: {
   );
 }
 
-function blockingResult(
+function overlapResult(loans: readonly Loan[], range: { startDate: string; endDate: string }): Result<true> {
+  const conflict = loans.some((loan) => loan.status === "approved" && rangesOverlap(loan, range));
+  return conflict ? fail("DATE_OVERLAP") : ok(true);
+}
+
+function approvalBlockingResult(
   loans: readonly Loan[],
   range: { startDate: string; endDate: string },
   today: string,
 ): Result<true> {
   if (hasOverdueLoan(loans, today)) return fail("OVERDUE_LOAN_BLOCKING");
-  const conflict = loans.some((loan) => loan.status === "approved" && rangesOverlap(loan, range));
-  return conflict ? fail("DATE_OVERLAP") : ok(true);
+  return overlapResult(loans, range);
 }
 
 /*
  * Rules for creating a request. `approvedLoans` are the tool's loans as read
- * by the server; non-approved entries are ignored.
+ * by the server; non-approved entries are ignored. Creation checks only
+ * overlap with approved unreturned loans; an overdue loan blocks approval,
+ * not creation.
  */
 export function checkCreateRequest(input: {
   toolStatus: ToolStatus;
@@ -114,7 +121,7 @@ export function checkCreateRequest(input: {
     phase: "create",
   });
   if (!dates.ok) return dates;
-  return blockingResult(input.approvedLoans, input, input.today);
+  return overlapResult(input.approvedLoans, input);
 }
 
 /*
@@ -137,7 +144,7 @@ export function checkApproval(input: {
     phase: "approve",
   });
   if (!dates.ok) return dates;
-  return blockingResult(
+  return approvalBlockingResult(
     otherLoans.filter((loan) => loan.id !== request.id),
     request,
     today,

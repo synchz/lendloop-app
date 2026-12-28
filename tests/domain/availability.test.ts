@@ -248,12 +248,18 @@ describe("checkCreateRequest", () => {
     expect(checkCreateRequest({ ...base, approvedLoans: [pending] }).ok).toBe(true);
   });
 
-  it("blocks every new request while an unreturned loan is overdue", () => {
+  it("allows a non-overlapping request while an unreturned loan is overdue", () => {
     const overdue = loan("a", "2026-12-20", YESTERDAY);
-    expect(code(checkCreateRequest({ ...base, approvedLoans: [overdue] }))).toBe("OVERDUE_LOAN_BLOCKING");
+    expect(checkCreateRequest({ ...base, approvedLoans: [overdue] }).ok).toBe(true);
     expect(
-      code(checkCreateRequest({ ...base, startDate: "2027-02-01", endDate: "2027-02-01", approvedLoans: [overdue] })),
-    ).toBe("OVERDUE_LOAN_BLOCKING");
+      checkCreateRequest({ ...base, startDate: "2027-02-01", endDate: "2027-02-01", approvedLoans: [overdue] }).ok,
+    ).toBe(true);
+  });
+
+  it("still rejects an overlapping request while another loan is overdue", () => {
+    const overdue = loan("a", "2026-12-20", YESTERDAY);
+    const overlapping = loan("b", "2027-01-02", "2027-01-05");
+    expect(code(checkCreateRequest({ ...base, approvedLoans: [overdue, overlapping] }))).toBe("DATE_OVERLAP");
   });
 
   it("does not treat a loan ending today as overdue", () => {
@@ -299,6 +305,13 @@ describe("checkApproval", () => {
     expect(code(checkApproval({ ...base, otherLoans: [loan("x", "2026-12-20", YESTERDAY)] }))).toBe(
       "OVERDUE_LOAN_BLOCKING",
     );
+  });
+
+  it("blocks approval of a future range while a loan is overdue, and unblocks after return", () => {
+    const future = { ...request, startDate: "2027-02-01", endDate: "2027-02-01" };
+    const overdue = loan("x", "2026-12-20", YESTERDAY);
+    expect(code(checkApproval({ ...base, request: future, otherLoans: [overdue] }))).toBe("OVERDUE_LOAN_BLOCKING");
+    expect(checkApproval({ ...base, request: future, otherLoans: [{ ...overdue, status: "returned" }] }).ok).toBe(true);
   });
 
   it("rejects approval that overlaps an approved loan", () => {

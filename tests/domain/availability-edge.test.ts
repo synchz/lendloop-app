@@ -137,10 +137,10 @@ describe("overdue loan: UTC boundary at 00:00:00.000Z", () => {
     expect(checkCreateRequest({ ...base, today }).ok).toBe(true);
   });
 
-  it("is overdue at 00:00:00.000Z the next day and blocks creation", () => {
+  it("is overdue at 00:00:00.000Z the next day but does not block a non-overlapping creation", () => {
     const today = todayUtc(Date.UTC(2026, 11, 29, 0, 0, 0, 0));
     expect(isOverdueLoan(approvedEndingToday, today)).toBe(true);
-    expect(code(checkCreateRequest({ ...base, today }))).toBe("OVERDUE_LOAN_BLOCKING");
+    expect(checkCreateRequest({ ...base, today }).ok).toBe(true);
   });
 
   it("blocks approval from 00:00:00.000Z the next day but not one millisecond before", () => {
@@ -160,11 +160,20 @@ describe("overdue loan: UTC boundary at 00:00:00.000Z", () => {
     expect(isOverdueLoan(approvedEndingToday, overdue)).toBe(true);
   });
 
-  it("takes precedence over a date overlap", () => {
+  it("takes precedence over a date overlap at approval", () => {
+    const overdue = loan("a", "2026-12-20", "2026-12-27");
+    const overlapping = loan("b", "2027-02-02", "2027-02-02");
+    const request = { id: "r1", status: "pending" as const, ...futureRange };
+    expect(
+      code(checkApproval({ toolStatus: "active", request, otherLoans: [overlapping, overdue], today: TODAY })),
+    ).toBe("OVERDUE_LOAN_BLOCKING");
+  });
+
+  it("does not hide a date overlap at creation", () => {
     const overdue = loan("a", "2026-12-20", "2026-12-27");
     const overlapping = loan("b", "2027-02-02", "2027-02-02");
     expect(code(checkCreateRequest({ ...base, today: TODAY, approvedLoans: [overlapping, overdue] }))).toBe(
-      "OVERDUE_LOAN_BLOCKING",
+      "DATE_OVERLAP",
     );
   });
 
@@ -188,11 +197,15 @@ describe("overdue loan: UTC boundary at 00:00:00.000Z", () => {
     expect(isOverdueLoan(leapLoan, "2028-03-01")).toBe(true);
   });
 
-  it("stays blocked until the loan is returned, then unblocks", () => {
+  it("blocks approval until the loan is returned, then unblocks; creation is unaffected", () => {
     const stale = loan("a", "2026-12-01", "2026-12-10");
-    expect(code(checkCreateRequest({ ...base, today: TODAY, approvedLoans: [stale] }))).toBe("OVERDUE_LOAN_BLOCKING");
+    const request = { id: "r1", status: "pending" as const, ...futureRange };
+    expect(checkCreateRequest({ ...base, today: TODAY, approvedLoans: [stale] }).ok).toBe(true);
+    expect(code(checkApproval({ toolStatus: "active", request, otherLoans: [stale], today: TODAY }))).toBe(
+      "OVERDUE_LOAN_BLOCKING",
+    );
     expect(
-      checkCreateRequest({ ...base, today: TODAY, approvedLoans: [{ ...stale, status: "returned" }] }).ok,
+      checkApproval({ toolStatus: "active", request, otherLoans: [{ ...stale, status: "returned" }], today: TODAY }).ok,
     ).toBe(true);
   });
 });
