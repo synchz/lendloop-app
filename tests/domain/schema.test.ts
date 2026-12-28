@@ -11,6 +11,7 @@ import {
 } from "../../convex/domain/catalog";
 import schema from "../../convex/schema";
 import {
+  adminUserArgs,
   borrowStatusValidator,
   categoryValidator,
   conditionValidator,
@@ -118,9 +119,16 @@ describe("REQ-023-AC1: reserved tables and indexes", () => {
     ]);
   });
 
-  it("keeps the users table free of role, owner and trusted fields", () => {
+  it("keeps the users table free of role and owner fields; trustedLender is the one optional admin-set flag", () => {
     const fields = Object.keys(schema.tables.users.validator.fields);
-    expect(fields.sort()).toEqual(["createdAt", "issuer", "subject"]);
+    expect(fields.sort()).toEqual(["createdAt", "issuer", "subject", "trustedLender"]);
+    expect(schema.tables.users.validator.fields.trustedLender.isOptional).toBe("optional");
+    expect(schema.tables.users.validator.fields.trustedLender.kind).toBe("boolean");
+  });
+
+  it("admin argument shapes carry only an id", () => {
+    expect(Object.keys(adminUserArgs)).toEqual(["userId"]);
+    expect(Object.keys(removeToolArgs)).toEqual(["toolId"]);
   });
 
   it("reserves the documented indexes", () => {

@@ -100,6 +100,15 @@ export const updateToolArgs = { toolId: v.id("tools"), ...toolContentArgs };
 
 export const removeToolArgs = { toolId: v.id("tools") };
 
+// Admin functions name the target only. Whether the caller is an admin is
+// decided on the server from the allowlist; the trusted-lender flag is set by
+// which function is called (mark or unmark), never by an argument.
+export const adminUserArgs = { userId: v.id("users") };
+
+// The most rows any admin list returns. A list asks for one more row than this
+// so it can say whether it was cut short.
+export const ADMIN_LIST_LIMIT = 200;
+
 // Dates are YYYY-MM-DD strings; validateRequestDates checks them.
 export const createBorrowRequestArgs = {
   toolId: v.id("tools"),

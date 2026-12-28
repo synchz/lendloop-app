@@ -15,6 +15,7 @@ export const PROTECTED_PATH_PREFIXES: readonly string[] = [
   "/my-listings",
   "/my-requests",
   "/incoming-requests",
+  "/admin",
 ];
 
 function present(value: string | undefined): boolean {

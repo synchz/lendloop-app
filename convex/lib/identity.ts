@@ -23,6 +23,8 @@ import type schema from "../schema";
  * - requireViewer: an authenticated caller who already has a user row (reads).
  * - ensureViewer: an authenticated caller; creates their own row if missing.
  * - requireAdmin: an authenticated caller whose subject is on the allowlist.
+ * - requireAdminAccess: the same, but a non-admin is refused (FORBIDDEN) before
+ *   any row lookup. Used by the admin functions.
  */
 
 type DataModel = DataModelFromSchemaDefinition<typeof schema>;
@@ -90,4 +92,18 @@ export async function requireAdmin(ctx: ReadCtx): Promise<Viewer> {
   const viewer = await requireViewer(ctx);
   if (viewer.role !== "admin") return reject(ERROR_CODES.FORBIDDEN);
   return viewer;
+}
+
+/*
+ * The guard the admin functions use. Same rule as requireAdmin, but the role is
+ * checked before any user row is looked up, so a signed-in caller who is not on
+ * the allowlist always gets FORBIDDEN, whether or not they have a row yet. An
+ * allowlisted admin still needs a row (USER_NOT_FOUND otherwise).
+ */
+export async function requireAdminAccess(ctx: ReadCtx): Promise<Viewer> {
+  const identity = await requireIdentity(ctx);
+  if (roleFor(identity) !== "admin") return reject(ERROR_CODES.FORBIDDEN);
+  const user = await findUser(ctx, identity);
+  if (user === null) return reject(ERROR_CODES.USER_NOT_FOUND);
+  return { user, role: "admin" };
 }
