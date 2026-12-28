@@ -102,7 +102,7 @@ describe("convex/http.ts", () => {
 
   it("calls only the internal automation functions", () => {
     const references = [...http.matchAll(/makeFunctionReference<[\s\S]*?>\(\s*"([^"]+)"/g)].map((match) => match[1]).sort();
-    expect(references).toEqual(["automation:applyCommand", "automation:overdueQuery"]);
+    expect(references).toEqual(["automation:applyCommand", "automation:reserveOverdue"]);
   });
 });
 
@@ -114,7 +114,7 @@ describe("convex/automation.ts", () => {
   it("defines internal functions only", () => {
     expect([...automation.matchAll(/export const (\w+) = (\w+)\(/g)].map((match) => [match[1], match[2]])).toEqual([
       ["applyCommand", "internalMutationGeneric"],
-      ["overdueQuery", "internalQueryGeneric"],
+      ["reserveOverdue", "internalMutationGeneric"],
       ["claimBatch", "internalMutationGeneric"],
       ["completeDelivery", "internalMutationGeneric"],
       ["dispatchPending", "internalActionGeneric"],

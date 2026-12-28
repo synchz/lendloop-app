@@ -35,7 +35,7 @@ describe("convex/automation.ts", () => {
         "claimBatch:internalMutationGeneric",
         "completeDelivery:internalMutationGeneric",
         "dispatchPending:internalActionGeneric",
-        "overdueQuery:internalQueryGeneric",
+        "reserveOverdue:internalMutationGeneric",
         "sweepOutbox:internalMutationGeneric",
       ].sort(),
     );

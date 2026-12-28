@@ -122,9 +122,33 @@ export async function seedReminder(
   });
 }
 
+/** A reservation row, as the selection would have stored it, ending at `reservedUntil`. */
+export async function seedReservation(t: T, requestId: string, reminderDateUtc: string, reservedUntil?: number) {
+  return t.run(async (ctx) => {
+    const id = ctx.db.normalizeId("borrowRequests", requestId);
+    if (id === null) throw new Error("not a borrow request id");
+    return ctx.db.insert("overdueReminders", {
+      requestId: id,
+      reminderDateUtc,
+      reminderKey: `${requestId}:${reminderDateUtc}`,
+      outcome: "reserved",
+      receivedAt: NOON,
+      ...(reservedUntil === undefined ? {} : { reservedUntil }),
+    });
+  });
+}
+
 export async function reminderRows(t: T) {
   return t.run(async (ctx) => ctx.db.query("overdueReminders").collect());
 }
+
+/** The outcome of every reminder row, in the order they were created. */
+export async function reminderOutcomes(t: T) {
+  return (await reminderRows(t)).map((row) => row.outcome);
+}
+
+/** The reservation length, 30 minutes, written out so a test does not depend on the constant. */
+export const THIRTY_MINUTES = 30 * 60 * 1000;
 
 export async function receiptRows(t: T) {
   return t.run(async (ctx) => ctx.db.query("automationReceipts").collect());
@@ -142,24 +166,28 @@ export type QueryAnswer =
   | { ok: true; page: { schemaVersion: 1; reminderDateUtc: string; items: OverdueItemRow[]; nextCursor: string | null } }
   | { ok: false; code: string };
 
-/** The internal query, called directly (no HTTP layer). */
-export async function runQuery(t: T, args: { limit: number; cursor?: string }) {
-  return (await t.query(anyApi.automation.overdueQuery, args as never)) as QueryAnswer;
+/*
+ * The internal selection, called directly (no HTTP layer). It is a mutation: it
+ * reserves every loan it returns. The server time is an argument; unless a test
+ * passes one, it is the fixed test clock, as the HTTP action would read it.
+ */
+export async function runQuery(t: T, args: { limit: number; cursor?: string }, nowMs: number = Date.now()) {
+  return (await t.mutation(anyApi.automation.reserveOverdue, { ...args, nowMs } as never)) as QueryAnswer;
 }
 
-/** The page of a query that must succeed. */
-export async function pageOf(t: T, args: { limit: number; cursor?: string }) {
-  const answer = await runQuery(t, args);
+/** The page of a selection that must succeed. */
+export async function pageOf(t: T, args: { limit: number; cursor?: string }, nowMs?: number) {
+  const answer = await runQuery(t, args, nowMs);
   if (!answer.ok) throw new Error(`query refused: ${answer.code}`);
   return answer.page;
 }
 
 /** Follows nextCursor until it is null. Returns every page. */
-export async function allPages(t: T, limit: number, maxPages = 50) {
+export async function allPages(t: T, limit: number, maxPages = 50, nowMs?: number) {
   const pages = [];
   let cursor: string | undefined;
   for (let n = 0; n < maxPages; n += 1) {
-    const page = await pageOf(t, cursor === undefined ? { limit } : { limit, cursor });
+    const page = await pageOf(t, cursor === undefined ? { limit } : { limit, cursor }, nowMs);
     pages.push(page);
     if (page.nextCursor === null) return pages;
     cursor = page.nextCursor;

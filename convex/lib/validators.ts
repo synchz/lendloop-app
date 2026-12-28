@@ -102,6 +102,16 @@ export const automationOperationValidator = v.union(
 
 export const reminderOutcomeValidator = v.union(v.literal("sent"), v.literal("failed"), v.literal("skipped"));
 
+// What a stored reminder row may say. "reserved" is written only by the server, when
+// the overdue selection hands a loan out; n8n can report sent, failed or skipped only
+// (reminderOutcomeValidator), and a reserved row is never a delivered reminder.
+export const storedReminderOutcomeValidator = v.union(
+  v.literal("sent"),
+  v.literal("failed"),
+  v.literal("skipped"),
+  v.literal("reserved"),
+);
+
 export const eventWritebackOutcomeValidator = v.union(
   v.literal("sent"),
   v.literal("failed"),
@@ -162,9 +172,13 @@ export const applyAutomationCommandArgs = {
   command: automationCommandValidator,
 };
 
-export const overdueQueryArgs = {
+// The arguments of the internal overdue selection. limit and cursor come from the
+// signed request; nowMs is the server clock, read by the HTTP action after the
+// signature check. n8n never supplies a date, a time or a status.
+export const reserveOverdueArgs = {
   limit: v.number(),
   cursor: v.optional(v.string()),
+  nowMs: v.number(),
 };
 
 /*

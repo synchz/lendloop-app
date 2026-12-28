@@ -6,8 +6,13 @@ import {
   decodeOverdueCursor,
   encodeOverdueCursor,
   isOverdueLoan,
+  isValidClockValue,
   isValidPageLimit,
+  issueOverdueCursor,
+  readOverdueCursor,
   reminderDateFor,
+  reservationDecision,
+  reservationExpiry,
   safeReminderToolName,
 } from "../../convex/domain/overdue";
 
@@ -142,6 +147,68 @@ describe("REQ-031-AC2: the cursor", () => {
     for (let code = 0x21; code <= 0x7e; code += 1) printable += String.fromCharCode(code);
     const cursor = encodeOverdueCursor(printable.slice(0, OVERDUE.CURSOR_ID_MAX));
     expect(decodeOverdueCursor(cursor)).toBe(printable.slice(0, OVERDUE.CURSOR_ID_MAX));
+  });
+});
+
+describe("REQ-031-AC2, AC6: the issued cursor, the clock value and the reservation edges", () => {
+  it("an issued cursor with the longest id is exactly within the contract's 128 characters", () => {
+    const longest = "k".repeat(OVERDUE.CURSOR_ID_MAX);
+    const cursor = issueOverdueCursor(longest, "2026-12-28") as string;
+    expect(cursor).toHaveLength(128);
+    expect(cursor).toMatch(/^[A-Za-z0-9_-]{1,128}$/);
+    expect(readOverdueCursor(cursor)).toEqual({ requestId: longest, reminderDateUtc: "2026-12-28" });
+    expect(issueOverdueCursor(`${longest}k`, "2026-12-28")).toBeNull();
+  });
+
+  it("a cursor for the last day of a year and the first of the next differ and each reads back its own date", () => {
+    const a = issueOverdueCursor("req_1", "2026-12-31") as string;
+    const b = issueOverdueCursor("req_1", "2027-01-01") as string;
+    expect(a).not.toBe(b);
+    expect(readOverdueCursor(a)?.reminderDateUtc).toBe("2026-12-31");
+    expect(readOverdueCursor(b)?.reminderDateUtc).toBe("2027-01-01");
+  });
+
+  it("does not read a cursor made by an older server, which had no date", () => {
+    expect(readOverdueCursor(encodeOverdueCursor("req_1"))).toBeNull();
+  });
+
+  it("a leap day is a real date in a cursor and 29 February of a common year is not", () => {
+    expect(readOverdueCursor("2028-02-29_c1_6162")).not.toBeNull();
+    expect(readOverdueCursor("2027-02-29_c1_6162")).toBeNull();
+  });
+
+  it("the clock value is the first instant of 1970 up to the last instant of year 9999, whole milliseconds", () => {
+    expect(isValidClockValue(0)).toBe(true);
+    expect(isValidClockValue(-1)).toBe(false);
+    expect(isValidClockValue(253_402_300_799_999)).toBe(true);
+    expect(isValidClockValue(253_402_300_800_000)).toBe(false);
+    expect(isValidClockValue(Date.parse("2026-12-28T23:59:59.999Z"))).toBe(true);
+    expect(isValidClockValue(1.0000001)).toBe(false);
+    expect(isValidClockValue(Number.MAX_SAFE_INTEGER)).toBe(false);
+    expect(isValidClockValue(Number.NaN)).toBe(false);
+    expect(isValidClockValue(Number.POSITIVE_INFINITY)).toBe(false);
+  });
+
+  it("the reservation ends exactly 30 minutes after it was made, and is over at that instant", () => {
+    const made = Date.parse("2026-12-28T23:45:00.000Z");
+    const until = reservationExpiry(made);
+    expect(until).toBe(Date.parse("2026-12-29T00:15:00.000Z"));
+    expect(reservationDecision({ outcome: "reserved", reservedUntil: until }, until - 1)).toBe("skip");
+    expect(reservationDecision({ outcome: "reserved", reservedUntil: until }, until)).toBe("renew");
+  });
+
+  it("a reservation made late on one UTC day is a different row from the next day's: the rule looks at the row it is given only", () => {
+    // The caller looks the row up by (loan, reminder date), so a reservation of the
+    // 28th is never the row given for the 29th; with no row for the 29th it is reserved.
+    expect(reservationDecision(null, Date.parse("2026-12-29T00:00:00.000Z"))).toBe("reserve");
+  });
+
+  it("only 'reserved' can be renewed: every other outcome, even one that is unknown, is final", () => {
+    for (const outcome of ["sent", "failed", "skipped", "RESERVED", "reserved ", "pending", ""]) {
+      expect(reservationDecision({ outcome, reservedUntil: 0 }, Date.parse("2030-01-01T00:00:00.000Z")), JSON.stringify(outcome)).toBe(
+        "skip",
+      );
+    }
   });
 });
 

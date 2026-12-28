@@ -1,13 +1,14 @@
 // @vitest-environment edge-runtime
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { encodeOverdueCursor } from "../../../convex/domain/overdue";
+import { OVERDUE, issueOverdueCursor } from "../../../convex/domain/overdue";
 import { signAutomationRequest } from "../../../convex/lib/signatures";
 import { NOON_SECONDS, SECRET, postRawSigned, writtenRows } from "../../automation/support";
 import {
   MIDNIGHT_START,
   NOON,
   PATHS,
+  THIRTY_MINUTES,
   TODAY,
   TOMORROW,
   YESTERDAY,
@@ -19,6 +20,7 @@ import {
   readJson,
   receiptRows,
   reminderBody,
+  reminderOutcomes,
   reminderRows,
   restoreClock,
   seedApprovedLoans,
@@ -34,7 +36,8 @@ import {
  * Independent negative and boundary tests for the overdue query and write-back over
  * the signed HTTP routes (REQ-031-AC2, AC3, AC5, AC6). Fixed clock 2026-12-28
  * 12:00:00Z. convex-test commits at max(clock, last commit + 1 ms), so an exact
- * timestamp is never asserted here.
+ * timestamp is never asserted here. A query reserves each loan it returns for 30
+ * minutes, so a test that needs the same loan twice moves the clock past that first.
  */
 
 beforeEach(freezeClock);
@@ -122,6 +125,9 @@ describe("REQ-031-AC2: selection at the UTC day boundary, over HTTP", () => {
     expect(seen).toHaveLength(4);
     for (const item of seen) expect(item.reminderKey).toBe(`${item.requestId}:${TODAY}`);
     expect(new Set(seen.map((item) => item.reminderKey)).size).toBe(4);
+    // A repeat inside the reservation time is offered nothing; after it, the same items under the same keys.
+    expect((await queryPage(t, { limit: 100 })).body.items).toEqual([]);
+    setClock(NOON + THIRTY_MINUTES + 60_000);
     expect((await queryPage(t, { limit: 100 })).body.items).toEqual(seen);
   });
 });
@@ -134,9 +140,10 @@ describe("REQ-031-AC2: page size over HTTP", () => {
     expect(one.status).toBe(200);
     expect(one.body.items).toHaveLength(1);
     expect(one.body.nextCursor).not.toBeNull();
+    // The first loan is reserved by the call above, so the next call is offered the other two.
     const all = await queryPage(t, { limit: 100 });
     expect(all.status).toBe(200);
-    expect(all.body.items).toHaveLength(3);
+    expect(all.body.items).toHaveLength(2);
     expect(all.body.nextCursor).toBeNull();
   });
 
@@ -206,7 +213,7 @@ describe("REQ-031-AC2: a malformed cursor over HTTP", () => {
     const { t, world } = await setup();
     const id = await seedLoan(t, world, { status: "approved", endDate: YESTERDAY });
     const cursors: Array<[string, string]> = [
-      ["wrong prefix", `c2_${"61".repeat(4)}`],
+      ["wrong prefix", `c3_${"61".repeat(4)}`],
       ["no prefix", "6162"],
       ["odd hex", "c1_616"],
       ["upper case hex", "c1_4A4B"],
@@ -214,9 +221,18 @@ describe("REQ-031-AC2: a malformed cursor over HTTP", () => {
       ["a bare prefix", "c1_"],
       ["a punctuation mark", "c1_61!2"],
       ["too long for an id", `c1_${"61".repeat(63)}`],
-      ["id of another table (user)", encodeOverdueCursor(world.ownerId) as string],
-      ["id of another table (tool)", encodeOverdueCursor(world.toolId) as string],
-      ["an unknown id of the right size", encodeOverdueCursor("k".repeat(32)) as string],
+      ["a position with no date, as an older server issued", "c1_6162"],
+      ["a date with no position", TODAY],
+      ["a date and a bare prefix", `${TODAY}_c1_`],
+      ["a date and odd hex", `${TODAY}_c1_616`],
+      ["a date and upper case hex", `${TODAY}_c1_4A4B`],
+      ["a date and a punctuation mark", `${TODAY}_c1_61!2`],
+      ["an impossible date", "2026-02-30_c1_6162"],
+      ["a date with no dashes", `20261228_c1_6162`],
+      ["a date and an id too long for a cursor", `${TODAY}_c1_${"61".repeat(OVERDUE.CURSOR_ID_MAX + 1)}`],
+      ["id of another table (user)", issueOverdueCursor(world.ownerId, TODAY) as string],
+      ["id of another table (tool)", issueOverdueCursor(world.toolId, TODAY) as string],
+      ["an unknown id of the right size", issueOverdueCursor("k".repeat(32), TODAY) as string],
     ];
     for (const [name, cursor] of cursors) {
       const answer = await readJson(await postNow(t, PATHS.overdueQuery, queryBody({ cursor })));
@@ -230,7 +246,7 @@ describe("REQ-031-AC2: a malformed cursor over HTTP", () => {
     const { t, world } = await setup();
     const gone = await seedLoan(t, world, { status: "approved", endDate: YESTERDAY });
     const kept = await seedLoan(t, world, { status: "approved", endDate: YESTERDAY });
-    const cursor = encodeOverdueCursor(gone) as string;
+    const cursor = issueOverdueCursor(gone, TODAY) as string;
     await t.run(async (ctx) => ctx.db.delete(gone));
     const answer = await readJson(await postNow(t, PATHS.overdueQuery, queryBody({ cursor })));
     expect(answer).toMatchObject({ status: 400, body: refusal("INVALID_PAYLOAD") });
@@ -308,18 +324,33 @@ describe("REQ-031-AC2: what an item says about a tool name, over HTTP", () => {
   });
 });
 
-describe("REQ-031-AC2: the query writes nothing", () => {
-  it("leaves every table as it was, for a page, a later page, a refusal and a repeat", async () => {
+describe("REQ-031-AC2: what the query writes", () => {
+  it("a refused query (bad limit, bad cursor, a cursor of another day) writes nothing", async () => {
+    const { t, world } = await setup();
+    const ids = await seedApprovedLoans(t, world, ["2026-12-01", "2026-12-02", "2026-12-03"]);
+    await seedReminder(t, ids[0], YESTERDAY);
+    const before = await snapshot(t);
+    await queryPage(t, { limit: 0 });
+    await queryPage(t, { cursor: "c1_zz" });
+    await queryPage(t, { cursor: issueOverdueCursor(ids[0], YESTERDAY) as string });
+    expect(await snapshot(t)).toEqual(before);
+  });
+
+  it("a page writes only reservation rows, one for each loan it returns, and changes no request, receipt, failure or outbox row", async () => {
     const { t, world } = await setup();
     const ids = await seedApprovedLoans(t, world, ["2026-12-01", "2026-12-02", "2026-12-03"]);
     await seedReminder(t, ids[0], YESTERDAY);
     const before = await snapshot(t);
     const first = await queryPage(t, { limit: 1 });
     await queryPage(t, { limit: 1, cursor: first.body.nextCursor as string });
-    await queryPage(t, { limit: 0 });
-    await queryPage(t, { cursor: "c1_zz" });
     await queryPage(t, { limit: 100 });
-    expect(await snapshot(t)).toEqual(before);
+    const after = await snapshot(t);
+    expect({ ...after, reminders: [] }).toEqual({ ...before, reminders: [] });
+    expect(after.reminders.slice(0, before.reminders.length)).toEqual(before.reminders);
+    const added = after.reminders.slice(before.reminders.length);
+    expect(added.map((row) => row.outcome)).toEqual(["reserved", "reserved", "reserved"]);
+    expect(added.map((row) => row.requestId).sort()).toEqual([...ids].sort());
+    expect(added.every((row) => row.reminderDateUtc === TODAY)).toBe(true);
   });
 
   it("a refused (unsigned, wrongly signed, stale) query writes nothing either", async () => {
@@ -636,7 +667,11 @@ describe("REQ-031-AC3, AC5: one reminder per loan and day", () => {
     const { t, items } = await offered({ count: 2 });
     expect(items).toHaveLength(2);
     await postNow(t, PATHS.remindersWriteback, writebackFor(items[0]));
+    // Both were reserved when offered; the one without an outcome is offered again once its reservation has ended.
+    expect((await queryPage(t)).body.items).toEqual([]);
+    setClock(NOON + THIRTY_MINUTES + 60_000);
     expect((await queryPage(t)).body.items.map((item) => item.requestId)).toEqual([items[1].requestId]);
+    expect(await reminderOutcomes(t)).toEqual(["sent", "reserved"]);
   });
 
   it("a loan returned after it was offered but on the same day is still recorded once, and is then gone from the query", async () => {

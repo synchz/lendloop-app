@@ -7,8 +7,13 @@ import {
   decodeOverdueCursor,
   encodeOverdueCursor,
   isOverdueLoan,
+  isValidClockValue,
   isValidPageLimit,
+  issueOverdueCursor,
+  readOverdueCursor,
   reminderDateFor,
+  reservationDecision,
+  reservationExpiry,
   safeReminderToolName,
 } from "../../convex/domain/overdue";
 
@@ -154,6 +159,127 @@ describe("the cursor", () => {
 
   it("refuses a value that is not a string", () => {
     for (const value of [undefined, null, 12, {}, []]) expect(decodeOverdueCursor(value as never)).toBeNull();
+  });
+});
+
+describe("the issued cursor carries the reminder date", () => {
+  const ID = "k17f3a9b2c4d5e6f7a8b9c0d1e2f3a4b5";
+
+  it("is the date, an underscore and the position cursor, and reads back", () => {
+    const cursor = issueOverdueCursor(ID, "2026-12-28") as string;
+    expect(cursor.startsWith("2026-12-28_c1_")).toBe(true);
+    expect(cursor).toMatch(/^[A-Za-z0-9_-]{1,128}$/);
+    expect(readOverdueCursor(cursor)).toEqual({ requestId: ID, reminderDateUtc: "2026-12-28" });
+  });
+
+  it("differs by date for the same loan", () => {
+    expect(issueOverdueCursor(ID, "2026-12-28")).not.toBe(issueOverdueCursor(ID, "2026-12-29"));
+    expect(readOverdueCursor(issueOverdueCursor(ID, "2026-12-29") as string)?.reminderDateUtc).toBe("2026-12-29");
+  });
+
+  it("fits in 128 characters with the longest id", () => {
+    const longest = "a".repeat(OVERDUE.CURSOR_ID_MAX);
+    const cursor = issueOverdueCursor(longest, "2026-12-28") as string;
+    expect(cursor.length).toBeLessThanOrEqual(128);
+    expect(readOverdueCursor(cursor)?.requestId).toBe(longest);
+    expect(issueOverdueCursor("a".repeat(OVERDUE.CURSOR_ID_MAX + 1), "2026-12-28")).toBeNull();
+  });
+
+  it.each(["", "2026-02-30", "2026-12-28T00:00:00Z", "20261228", "tomorrow"])("will not issue a cursor for the date %j", (date) => {
+    expect(issueOverdueCursor(ID, date)).toBeNull();
+  });
+
+  it("will not issue a cursor for an id that cannot be written", () => {
+    expect(issueOverdueCursor("has space", "2026-12-28")).toBeNull();
+    expect(issueOverdueCursor("", "2026-12-28")).toBeNull();
+  });
+
+  it.each([
+    ["a position cursor with no date", "c1_6162"],
+    ["a date with no position", "2026-12-28"],
+    ["a date and an underscore only", "2026-12-28_"],
+    ["an impossible date", "2026-02-30_c1_6162"],
+    ["a month 13", "2026-13-01_c1_6162"],
+    ["a date without dashes", "20261228_c1_6162"],
+    ["a dash instead of the underscore", "2026-12-28-c1_6162"],
+    ["upper case hex", "2026-12-28_c1_4A4B"],
+    ["an odd number of digits", "2026-12-28_c1_616"],
+    ["another position version", "2026-12-28_c2_6162"],
+    ["a longer than allowed id", `2026-12-28_c1_${"61".repeat(OVERDUE.CURSOR_ID_MAX + 1)}`],
+    ["text after the position", "2026-12-28_c1_6162_x"],
+    ["a trailing newline", "2026-12-28_c1_6162\n"],
+    ["a leading space", " 2026-12-28_c1_6162"],
+    ["an empty string", ""],
+  ])("does not read %s", (_name, cursor) => {
+    expect(readOverdueCursor(cursor)).toBeNull();
+  });
+
+  it("does not read a value that is not text", () => {
+    for (const value of [undefined, null, 12, {}, [], true]) expect(readOverdueCursor(value as never)).toBeNull();
+  });
+});
+
+describe("the clock value the selection accepts", () => {
+  it("accepts a whole number of milliseconds from 1970 to the last instant of year 9999", () => {
+    for (const value of [0, 1, at("2026-12-28T09:00:00.000Z"), 253_402_300_799_999]) {
+      expect(isValidClockValue(value), String(value)).toBe(true);
+    }
+  });
+
+  it("refuses everything else", () => {
+    for (const value of [-1, 0.5, 1.5, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 2 ** 53, 253_402_300_800_000]) {
+      expect(isValidClockValue(value), String(value)).toBe(false);
+    }
+    for (const value of ["1", null, undefined, true, [], {}]) expect(isValidClockValue(value), String(value)).toBe(false);
+  });
+
+  it("every accepted value gives a date", () => {
+    expect(reminderDateFor(0)).toBe("1970-01-01");
+    expect(reminderDateFor(253_402_300_799_999)).toBe("9999-12-31");
+  });
+});
+
+describe("the reservation rule", () => {
+  const NOW = at("2026-12-28T12:00:00.000Z");
+  const THIRTY_MINUTES = 30 * 60 * 1000;
+
+  it("a reservation lasts 30 minutes from the time it was made", () => {
+    expect(OVERDUE.RESERVATION_MS).toBe(THIRTY_MINUTES);
+    expect(reservationExpiry(NOW)).toBe(NOW + THIRTY_MINUTES);
+    expect(reservationExpiry(0)).toBe(THIRTY_MINUTES);
+  });
+
+  it("a loan with no row for the day is reserved", () => {
+    expect(reservationDecision(null, NOW)).toBe("reserve");
+  });
+
+  it("a reservation that has not ended holds the loan, up to 1 ms before its end", () => {
+    const row = { outcome: "reserved", reservedUntil: NOW + 1000 };
+    expect(reservationDecision(row, NOW)).toBe("skip");
+    expect(reservationDecision(row, NOW + 999)).toBe("skip");
+  });
+
+  it("a reservation is over exactly at its end, and after it", () => {
+    const row = { outcome: "reserved", reservedUntil: NOW + 1000 };
+    expect(reservationDecision(row, NOW + 1000)).toBe("renew");
+    expect(reservationDecision(row, NOW + 1001)).toBe("renew");
+    expect(reservationDecision(row, NOW + 10 * THIRTY_MINUTES)).toBe("renew");
+  });
+
+  it("a reservation with no usable end counts as over", () => {
+    expect(reservationDecision({ outcome: "reserved" }, NOW)).toBe("renew");
+    expect(reservationDecision({ outcome: "reserved", reservedUntil: undefined }, NOW)).toBe("renew");
+    expect(reservationDecision({ outcome: "reserved", reservedUntil: Number.NaN }, NOW)).toBe("renew");
+  });
+
+  it.each(["sent", "failed", "skipped"])("a recorded %s outcome is final: the loan is skipped, whatever an expiry says", (outcome) => {
+    expect(reservationDecision({ outcome }, NOW)).toBe("skip");
+    expect(reservationDecision({ outcome, reservedUntil: NOW - 1 }, NOW + THIRTY_MINUTES)).toBe("skip");
+  });
+
+  it("an outcome it does not know is not a reservation, so it is skipped", () => {
+    expect(reservationDecision({ outcome: "delivered" }, NOW)).toBe("skip");
+    expect(reservationDecision({ outcome: "" }, NOW)).toBe("skip");
   });
 });
 

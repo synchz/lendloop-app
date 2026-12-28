@@ -1,15 +1,5 @@
-import {
-  internalActionGeneric,
-  internalMutationGeneric,
-  internalQueryGeneric,
-  makeFunctionReference,
-} from "convex/server";
-import type {
-  DataModelFromSchemaDefinition,
-  DocumentByName,
-  GenericMutationCtx,
-  GenericQueryCtx,
-} from "convex/server";
+import { internalActionGeneric, internalMutationGeneric, makeFunctionReference } from "convex/server";
+import type { DataModelFromSchemaDefinition, DocumentByName, GenericMutationCtx } from "convex/server";
 import type { GenericId, ObjectType } from "convex/values";
 
 import {
@@ -45,15 +35,18 @@ import { validateEventPayload } from "./domain/events";
 import {
   OVERDUE,
   buildOverdueItem,
-  decodeOverdueCursor,
-  encodeOverdueCursor,
   isOverdueLoan,
+  isValidClockValue,
   isValidPageLimit,
+  issueOverdueCursor,
+  readOverdueCursor,
   reminderDateFor,
+  reservationDecision,
+  reservationExpiry,
   type OverdueItem,
 } from "./domain/overdue";
 import { readWebhookSecret, signAutomationRequest } from "./lib/signatures";
-import { applyAutomationCommandArgs, completeDeliveryArgs, overdueQueryArgs } from "./lib/validators";
+import { applyAutomationCommandArgs, completeDeliveryArgs, reserveOverdueArgs } from "./lib/validators";
 import type schema from "./schema";
 
 /*
@@ -91,17 +84,20 @@ import type schema from "./schema";
  * What is applied per operation:
  * - reminders.writeback: the reminder outcome row (overdueReminders). The
  *   overdue state is derived here from the stored end date and the server clock,
- *   never taken from n8n. This is also where the loan is rechecked and claimed:
- *   the stored request must still be approved (or returned on or after the
- *   reminder day), and the row for (request, reminder date) is unique, so a
- *   second reminder for the same loan and day is CALLBACK_STATE_CONFLICT whatever
- *   the first one's outcome. There is no separate reservation row (see
- *   docs/features/TASK-OVERDUE.md).
+ *   never taken from n8n. This is also where the loan is rechecked: the stored
+ *   request must still be approved (or returned on or after the reminder day). The
+ *   row for (request, reminder date) is unique. If the overdue selection reserved
+ *   the loan, that reserved row becomes the reported outcome (sent, failed or
+ *   skipped) and its reservation expiry is cleared; with no row, the outcome is
+ *   inserted. A row that already holds an outcome is final: a second reminder for
+ *   the same loan and day is CALLBACK_STATE_CONFLICT whatever the first one's
+ *   outcome.
  * - events.writeback: the outcome is applied to the outbox row (see
  *   applyEventWriteback).
  * - failures: one automationFailures row of ids and a stable error code, linked to
  *   the outbox event by its event id. It never changes the outbox row.
- * - overdueQuery: the paginated overdue selection (read only, see below).
+ * - reserveOverdue: the paginated overdue selection, which reserves each loan it
+ *   returns (see below).
  *
  * Delivery (docs/automation-contract.md, "Delivery"), rules in
  * convex/domain/dispatch.ts:
@@ -159,6 +155,14 @@ function parseCommand(command: RawCommand): ParsedCommand | null {
   }
 }
 
+type ReminderRow = Omit<DocumentByName<DataModel, "overdueReminders">, "_id" | "_creationTime">;
+
+// The one place a reminder row is created, for a reservation and for a write-back
+// that finds no reservation.
+async function insertReminder(ctx: WriteCtx, row: ReminderRow): Promise<void> {
+  await ctx.db.insert("overdueReminders", row);
+}
+
 async function applyReminder(ctx: WriteCtx, payload: ReminderWriteback, now: number): Promise<AutomationResult> {
   const requestId = ctx.db.normalizeId("borrowRequests", payload.requestId);
   if (requestId === null) return refuse("REQUEST_NOT_FOUND");
@@ -176,16 +180,26 @@ async function applyReminder(ctx: WriteCtx, payload: ReminderWriteback, now: num
     .query("overdueReminders")
     .withIndex("by_request_date", (q) => q.eq("requestId", requestId).eq("reminderDateUtc", payload.reminderDateUtc))
     .first();
-  if (existing !== null) return refuse("CALLBACK_STATE_CONFLICT");
-  await ctx.db.insert("overdueReminders", {
-    requestId,
-    reminderDateUtc: payload.reminderDateUtc,
-    reminderKey: reminderKeyFor(requestId, payload.reminderDateUtc),
+  // A row that already holds an outcome is final, whatever the new command says.
+  if (existing !== null && existing.outcome !== "reserved") return refuse("CALLBACK_STATE_CONFLICT");
+  const reported = {
     outcome: payload.outcome,
     receivedAt: now,
     ...(payload.providerRef === undefined ? {} : { providerRef: payload.providerRef }),
     ...(payload.errorCode === undefined ? {} : { errorCode: payload.errorCode }),
-  });
+  };
+  if (existing !== null) {
+    // The reservation made when the loan was handed out becomes the outcome, on the
+    // same row, so there is still one row for the loan and day.
+    await ctx.db.patch(existing._id, { ...reported, reservedUntil: undefined });
+  } else {
+    await insertReminder(ctx, {
+      requestId,
+      reminderDateUtc: payload.reminderDateUtc,
+      reminderKey: reminderKeyFor(requestId, payload.reminderDateUtc),
+      ...reported,
+    });
+  }
   return { ok: true, outcome: "recorded" };
 }
 
@@ -342,25 +356,18 @@ export type OverdueQueryPage = {
 
 export type OverdueQueryResult = { ok: true; page: OverdueQueryPage } | { ok: false; code: ErrorCode };
 
-type ReadCtx = Pick<GenericQueryCtx<DataModel>, "db">;
-
-function readCtx(ctx: unknown): ReadCtx {
-  return ctx as ReadCtx;
-}
-
 // Where a page starts: just after this loan in the order (end date, creation time).
 type ScanPosition = { endDate: string; creationTime: number };
 
 /*
  * The position the cursor names. It comes from the stored request, not from the
  * cursor text, so a request that has since been returned or reminded still marks
- * the same place. Null when the cursor is not one this module made, names no
- * borrow request, or names a request that no longer exists.
+ * the same place. Null when the request id names no borrow request, or names a
+ * request that no longer exists. (Whether the cursor is one this server issued,
+ * and for which date, is checked before this.)
  */
-async function resolveCursor(ctx: ReadCtx, cursor: string): Promise<ScanPosition | null> {
-  const decoded = decodeOverdueCursor(cursor);
-  if (decoded === null) return null;
-  const id = ctx.db.normalizeId("borrowRequests", decoded);
+async function resolveCursor(ctx: WriteCtx, requestId: string): Promise<ScanPosition | null> {
+  const id = ctx.db.normalizeId("borrowRequests", requestId);
   if (id === null) return null;
   const row = await ctx.db.get(id);
   return row === null ? null : { endDate: row.endDate, creationTime: row._creationTime };
@@ -374,7 +381,7 @@ async function resolveCursor(ctx: ReadCtx, cursor: string): Promise<ScanPosition
  * rest of the end date the cursor stopped on, then the later end dates. A loan that
  * is returned, pending or declined is not in the "approved" range at all.
  */
-async function readOverdueCandidates(ctx: ReadCtx, today: string, after: ScanPosition | null, size: number) {
+async function readOverdueCandidates(ctx: WriteCtx, today: string, after: ScanPosition | null, size: number) {
   const rows: LoanDoc[] = [];
   if (after !== null) {
     // Nothing at or after today is overdue, so there is nothing after this position.
@@ -402,38 +409,55 @@ async function readOverdueCandidates(ctx: ReadCtx, today: string, after: ScanPos
 }
 
 /*
- * The overdue selection behind POST /api/automation/v1/overdue/query.
+ * The overdue selection behind POST /api/automation/v1/overdue/query. It selects
+ * and reserves in one transaction, so two overlapping runs cannot both be handed
+ * the same loan while a reservation is valid.
  *
  * Policy: internal only, called by the signed HTTP route after the signature,
- * canonical form and schema have been checked. It reads the server clock and
- * stored rows only. n8n supplies a page size and a cursor, never a date, a status
- * or an owner: overdue status is derived here (isOverdueLoan) from the stored
- * request status and end date and the server's UTC date. It writes nothing.
+ * canonical form and schema have been checked. n8n supplies a page size and a
+ * cursor, never a date, a time, a status or an owner. The server clock is read by
+ * the HTTP action and passed in as `nowMs` (this function never reads a clock, and
+ * it is a mutation, not a cached query). Overdue status is derived here
+ * (isOverdueLoan) from the stored request status and end date and the UTC date of
+ * `nowMs`.
  *
- * What is returned: approved loans with an end date before today, oldest end date
- * first (ties in creation order), minus loans that already have a reminder row for
- * today (any outcome, so a failed reminder is not offered again the same day).
- * Each item holds only the fields of OverdueItem. A returned loan is never
- * returned. A loan returned after it was listed is caught again by the write-back,
- * which rechecks the stored request.
+ * What is returned: approved loans with an end date before the reminder date,
+ * oldest end date first (ties in creation order), and each one returned is reserved
+ * for the reminder date by an overdueReminders row with outcome "reserved" and
+ * reservedUntil = nowMs + OVERDUE.RESERVATION_MS. A loan is not returned when its
+ * row for the date is a reservation that has not ended (it ends at reservedUntil
+ * exactly) or holds a recorded outcome (sent, failed or skipped, so a failed
+ * reminder is not offered again the same day). An ended reservation with no outcome
+ * is reserved again by moving its expiry on the same row, so there is one row per
+ * loan and day. Each item holds only the fields of OverdueItem. A loan returned
+ * after it was listed is caught again by the write-back, which rechecks the stored
+ * request.
  *
  * Paging: `limit` is 1..100 and the cursor names the last loan the previous page
- * looked at. One page reads at most OVERDUE.SCAN_MAX loans, so when many loans were
- * already reminded a page can hold fewer items than asked (even none) and still
- * carry a cursor; the caller keeps asking until the cursor is null. A page that ends
- * exactly at the last loan has no cursor. A bad limit or cursor is INVALID_PAYLOAD
- * (the contract's code for a malformed field), returned as a value.
+ * looked at, with the reminder date of the run. One page reads at most
+ * OVERDUE.SCAN_MAX loans, so when many loans were already handled a page can hold
+ * fewer items than asked (even none) and still carry a cursor; the caller keeps
+ * asking until the cursor is null. A page that ends exactly at the last loan has no
+ * cursor. A cursor issued for another UTC date is refused, so one run keeps one
+ * reminder date. A bad limit, a cursor this server did not issue, a cursor for
+ * another date, or a cursor that names no borrow request is INVALID_PAYLOAD (the
+ * contract's code for a malformed field), returned as a value; nothing is reserved
+ * then. A clock value that is not a time is INTERNAL_ERROR: the caller is the server.
  */
-export const overdueQuery = internalQueryGeneric({
-  args: overdueQueryArgs,
+export const reserveOverdue = internalMutationGeneric({
+  args: reserveOverdueArgs,
   handler: async (ctx, args): Promise<OverdueQueryResult> => {
-    const c = readCtx(ctx);
+    const c = writeCtx(ctx);
     if (!isValidPageLimit(args.limit)) return { ok: false, code: "INVALID_PAYLOAD" };
+    if (!isValidClockValue(args.nowMs)) return { ok: false, code: "INTERNAL_ERROR" };
 
-    const today = reminderDateFor(Date.now());
+    const now = args.nowMs;
+    const today = reminderDateFor(now);
     let after: ScanPosition | null = null;
     if (args.cursor !== undefined) {
-      after = await resolveCursor(c, args.cursor);
+      const issued = readOverdueCursor(args.cursor);
+      if (issued === null || issued.reminderDateUtc !== today) return { ok: false, code: "INVALID_PAYLOAD" };
+      after = await resolveCursor(c, issued.requestId);
       if (after === null) return { ok: false, code: "INVALID_PAYLOAD" };
     }
 
@@ -444,13 +468,26 @@ export const overdueQuery = internalQueryGeneric({
       const loan = candidates[index];
       lastLooked = index;
       if (!isOverdueLoan(loan, today)) continue;
-      const processed = await c.db
+      const item = buildOverdueItem(loan, today);
+      if (item === null) continue;
+      const row = await c.db
         .query("overdueReminders")
         .withIndex("by_request_date", (q) => q.eq("requestId", loan._id).eq("reminderDateUtc", today))
         .first();
-      if (processed !== null) continue;
-      const item = buildOverdueItem(loan, today);
-      if (item === null) continue;
+      const decision = reservationDecision(row, now);
+      if (decision === "skip") continue;
+      if (row === null) {
+        await insertReminder(c, {
+          requestId: loan._id,
+          reminderDateUtc: today,
+          reminderKey: item.reminderKey,
+          outcome: "reserved",
+          receivedAt: now,
+          reservedUntil: reservationExpiry(now),
+        });
+      } else {
+        await c.db.patch(row._id, { receivedAt: now, reservedUntil: reservationExpiry(now) });
+      }
       items.push(item);
       if (items.length >= args.limit) break;
     }
@@ -459,8 +496,10 @@ export const overdueQuery = internalQueryGeneric({
     const more = lastLooked >= 0 && (lastLooked < candidates.length - 1 || candidates.length >= OVERDUE.SCAN_MAX);
     let nextCursor: string | null = null;
     if (more) {
-      nextCursor = encodeOverdueCursor(candidates[lastLooked]._id);
-      if (nextCursor === null) return { ok: false, code: "INTERNAL_ERROR" };
+      nextCursor = issueOverdueCursor(candidates[lastLooked]._id, today);
+      // Never the case for a Convex id. Thrown, not returned, so that the
+      // reservations made above are rolled back with the failed call.
+      if (nextCursor === null) throw new Error("cursor_unavailable");
     }
     return { ok: true, page: { schemaVersion: 1, reminderDateUtc: today, items, nextCursor } };
   },

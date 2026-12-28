@@ -1,7 +1,8 @@
 /*
  * Overdue selection rules. Pure functions: no framework imports, no clock, no
  * environment and no randomness. The caller supplies every time (as a UTC date
- * derived from an instant it was given), so every result is reproducible.
+ * derived from an instant it was given), so every result is reproducible. The
+ * server reads its clock in the HTTP layer and passes the instant down.
  *
  * A loan is overdue when its request is approved and its end date is before the
  * server's UTC date. It becomes overdue at 00:00:00.000Z on the calendar day after
@@ -24,18 +25,65 @@ export const OVERDUE = {
   // limit asked for (for example when many loans were already reminded today);
   // it then carries a cursor and the caller keeps asking until the cursor is null.
   SCAN_MAX: 200,
-  // The cursor is "c1_" plus the request id written as lower case hex, so it stays
-  // inside the contract's 1..128 characters of A-Z a-z 0-9 _ -. This is the longest
-  // request id that fits: (128 - 3) / 2.
+  // How long a loan stays reserved for the reminder date once a page has handed it
+  // out: 30 minutes. Longer than a normal workflow run, much shorter than a day, so
+  // a run that never reports back does not lose the loan's reminder for the day.
+  RESERVATION_MS: 30 * 60 * 1000,
+  // The cursor is the reminder date, "_", then "c1_" plus the request id written as
+  // lower case hex, so it stays inside the contract's 1..128 characters of
+  // A-Z a-z 0-9 _ -. This is the longest request id that fits:
+  // (128 - 10 - 1 - 3) / 2.
   CURSOR_PREFIX: "c1_",
-  CURSOR_ID_MAX: 62,
+  CURSOR_ID_MAX: 57,
   // Used when a stored tool name has nothing printable left after sanitizing.
   FALLBACK_TOOL_NAME: "Tool",
 } as const;
 
+// 9999-12-31T23:59:59.999Z, the last instant the date rules can write.
+const CLOCK_MAX_MS = 253_402_300_799_999;
+
 /** The UTC day key of an instant: the reminder date for a run at that time. */
 export function reminderDateFor(nowMs: number): string {
   return todayUtc(nowMs);
+}
+
+/*
+ * True for a clock value the server may act on: a finite safe integer, not before
+ * 1970 and inside the range of dates the rules can write. The HTTP layer reads the
+ * server clock and passes it on; the selection checks it again.
+ */
+export function isValidClockValue(nowMs: unknown): nowMs is number {
+  return typeof nowMs === "number" && Number.isSafeInteger(nowMs) && nowMs >= 0 && nowMs <= CLOCK_MAX_MS;
+}
+
+/* ---------- reservation ---------- */
+
+/** When a reservation made at `nowMs` ends. */
+export function reservationExpiry(nowMs: number): number {
+  return nowMs + OVERDUE.RESERVATION_MS;
+}
+
+export type ReminderRowState = { outcome: string; reservedUntil?: number | undefined };
+
+/*
+ * What a page does with a loan that is overdue, given the reminder row for the
+ * loan and the reminder date, if there is one.
+ * - "reserve": there is no row. Insert a reserved row and return the loan.
+ * - "renew": the row is a reservation that has ended (it is over at its expiry
+ *   instant and later) and no outcome was recorded. Move its expiry and return
+ *   the loan; there is still one row for the loan and day.
+ * - "skip": a reservation that has not ended, or a recorded outcome (sent, failed
+ *   or skipped). The loan is not returned.
+ * A reserved row with no usable expiry counts as ended, so it cannot hold a loan
+ * for ever.
+ */
+export type ReservationDecision = "reserve" | "renew" | "skip";
+
+export function reservationDecision(existing: ReminderRowState | null, nowMs: number): ReservationDecision {
+  if (existing === null) return "reserve";
+  if (existing.outcome !== "reserved") return "skip";
+  const until = existing.reservedUntil;
+  return typeof until === "number" && Number.isFinite(until) && until > nowMs ? "skip" : "renew";
 }
 
 /*
@@ -89,6 +137,33 @@ export function decodeOverdueCursor(cursor: unknown): string | null {
     id += String.fromCharCode(code);
   }
   return id;
+}
+
+/*
+ * The cursor the server issues: the reminder date of the run, "_", then the position
+ * cursor above. One run keeps one reminder date across its pages, and a cursor from
+ * another UTC date can be told apart and refused. Null when the date or the id
+ * cannot be written.
+ */
+export function issueOverdueCursor(requestId: string, reminderDateUtc: string): string | null {
+  if (!isValidDateString(reminderDateUtc)) return null;
+  const position = encodeOverdueCursor(requestId);
+  return position === null ? null : `${reminderDateUtc}_${position}`;
+}
+
+const ISSUED_CURSOR = /^(\d{4}-\d{2}-\d{2})_(c1_[0-9a-f]+)$/;
+
+/*
+ * The date and request id an issued cursor names, or null when the text is not a
+ * cursor this module made (a position with no date, another shape, an impossible
+ * date or an id that cannot be read).
+ */
+export function readOverdueCursor(cursor: unknown): { requestId: string; reminderDateUtc: string } | null {
+  if (typeof cursor !== "string") return null;
+  const match = ISSUED_CURSOR.exec(cursor);
+  if (match === null || !isValidDateString(match[1])) return null;
+  const requestId = decodeOverdueCursor(match[2]);
+  return requestId === null ? null : { requestId, reminderDateUtc: match[1] };
 }
 
 /* ---------- item ---------- */

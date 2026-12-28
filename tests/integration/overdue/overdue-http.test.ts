@@ -8,6 +8,7 @@ import {
   MIDNIGHT_START,
   NOON,
   PATHS,
+  THIRTY_MINUTES,
   TODAY,
   TOMORROW,
   YESTERDAY,
@@ -19,6 +20,7 @@ import {
   readJson,
   receiptRows,
   reminderBody,
+  reminderOutcomes,
   reminderRows,
   restoreClock,
   seedApprovedLoans,
@@ -169,8 +171,159 @@ describe("REQ-031-AC2: the signed query returns only currently overdue, unreturn
     const { t, world } = await setup();
     await seedLoan(t, world, { status: "approved", endDate: YESTERDAY });
     const first = await queryPage(t);
+    // Asked again while the reservation holds, the loan is not offered; asked again
+    // once it has ended, it is offered again under the same key.
+    expect((await queryPage(t)).body.items).toEqual([]);
+    setClock(NOON + THIRTY_MINUTES + 60_000);
     const second = await queryPage(t);
     expect(second.body).toEqual(first.body);
+  });
+});
+
+describe("REQ-031-AC6: the signed query reserves the loans it returns", () => {
+  it("two overlapping runs are not handed the same loan while the reservation is valid", async () => {
+    const { t, world } = await setup();
+    const ids = await seedApprovedLoans(t, world, ["2026-12-01", "2026-12-02", "2026-12-03"]);
+    const runA = await queryPage(t, { limit: 2 });
+    const runB = await queryPage(t, { limit: 2 });
+    expect(runA.body.items.map((item) => item.requestId)).toEqual([ids[0], ids[1]]);
+    expect(runB.body.items.map((item) => item.requestId)).toEqual([ids[2]]);
+    expect(await reminderOutcomes(t)).toEqual(["reserved", "reserved", "reserved"]);
+  });
+
+  it("the answer has the same shape as before: the reservation adds nothing to it", async () => {
+    const { t, world } = await setup();
+    await seedLoan(t, world, { status: "approved", endDate: YESTERDAY });
+    const { body, text } = await queryPage(t);
+    expect(Object.keys(body).sort()).toEqual(["items", "nextCursor", "ok", "reminderDateUtc", "schemaVersion"]);
+    expect(Object.keys(body.items[0]).sort()).toEqual(["endDate", "recipientUserId", "reminderKey", "requestId", "toolName"]);
+    expect(text).not.toMatch(/reserv/i);
+  });
+
+  it("offers the loan again after the reservation has expired, on the same row, and not before", async () => {
+    const { t, world } = await setup();
+    const id = await seedLoan(t, world, { status: "approved", endDate: YESTERDAY });
+    await queryPage(t);
+    const [row] = await reminderRows(t);
+    const expiry = row.reservedUntil as number;
+    expect(expiry).toBeGreaterThanOrEqual(NOON + THIRTY_MINUTES);
+    expect(expiry).toBeLessThanOrEqual(NOON + THIRTY_MINUTES + WINDOW_MS);
+
+    // The exact millisecond of the expiry is tested on the mutation (tests/overdue),
+    // where the time is passed in. Here the clock is a whole second either side, since
+    // convex-test may commit a few milliseconds after the clock it was given.
+    setClock(expiry - 1000);
+    expect((await queryPage(t)).body.items).toEqual([]);
+
+    setClock(expiry + 1000);
+    const again = await queryPage(t);
+    expect(again.body.items.map((item) => item.requestId)).toEqual([id]);
+    const rows = await reminderRows(t);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]._id).toBe(row._id);
+    expect(rows[0].reservedUntil).toBeGreaterThanOrEqual(expiry + 1000 + THIRTY_MINUTES);
+  });
+
+  it("a write-back after the reservation records the outcome on the same row and clears the expiry", async () => {
+    const { t, world } = await setup();
+    await seedLoan(t, world, { status: "approved", endDate: YESTERDAY });
+    const item = (await queryPage(t)).body.items[0];
+    const [reserved] = await reminderRows(t);
+    expect(reserved).toMatchObject({ outcome: "reserved", reminderKey: item.reminderKey });
+    expect(reserved.reservedUntil).toBeDefined();
+
+    const answer = await readJson(await postNow(t, PATHS.remindersWriteback, writebackFor(item)));
+    expect(answer).toMatchObject({ status: 200, body: { ok: true, outcome: "recorded" } });
+
+    const rows = await reminderRows(t);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]._id).toBe(reserved._id);
+    expect(rows[0]).toMatchObject({ outcome: "sent", providerRef: "msg-0001", reminderKey: item.reminderKey });
+    expect(rows[0].reservedUntil).toBeUndefined();
+  });
+
+  it("a write-back that arrives after the reservation has expired still records on the reserved row", async () => {
+    const { t, world } = await setup();
+    await seedLoan(t, world, { status: "approved", endDate: YESTERDAY });
+    const item = (await queryPage(t)).body.items[0];
+    const [reserved] = await reminderRows(t);
+    setClock(NOON + 2 * THIRTY_MINUTES);
+    const answer = await readJson(await postNow(t, PATHS.remindersWriteback, writebackFor(item)));
+    expect(answer.status).toBe(200);
+    const rows = await reminderRows(t);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]._id).toBe(reserved._id);
+    expect(rows[0].outcome).toBe("sent");
+  });
+
+  it.each([
+    ["sent", {}],
+    ["failed", { outcome: "failed", providerRef: undefined, errorCode: "SMTP_DOWN" }],
+    ["skipped", { outcome: "skipped", providerRef: undefined }],
+  ])("a recorded %s outcome keeps the loan out for the rest of the day, even after the reservation time", async (outcome, change) => {
+    const { t, world } = await setup();
+    await seedLoan(t, world, { status: "approved", endDate: YESTERDAY });
+    const item = (await queryPage(t)).body.items[0];
+    await postNow(t, PATHS.remindersWriteback, writebackFor(item, change));
+    expect(await reminderOutcomes(t)).toEqual([outcome]);
+    setClock(NOON + 3 * THIRTY_MINUTES);
+    expect((await queryPage(t)).body.items).toEqual([]);
+    expect(await reminderOutcomes(t)).toEqual([outcome]);
+  });
+
+  it("a write-back for a loan that was never offered still records, as before", async () => {
+    const { t, world } = await setup();
+    const id = await seedLoan(t, world, { status: "approved", endDate: YESTERDAY });
+    const answer = await readJson(await postNow(t, PATHS.remindersWriteback, reminderBody(id)));
+    expect(answer).toMatchObject({ status: 200, body: { ok: true, outcome: "recorded" } });
+    const rows = await reminderRows(t);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ outcome: "sent", reminderKey: `${id}:${TODAY}` });
+    expect(rows[0].reservedUntil).toBeUndefined();
+  });
+});
+
+describe("REQ-031-AC2: the server time reaches the selection from the HTTP action", () => {
+  it("each call uses the time it is made at: the reminder date follows the server clock across days", async () => {
+    const { t, world } = await setup();
+    const id = await seedLoan(t, world, { status: "approved", endDate: "2026-12-20" });
+    const monday = await queryPage(t);
+    setClock(Date.parse("2026-12-29T09:00:00.000Z"));
+    const tuesday = await queryPage(t);
+    expect(monday.body.reminderDateUtc).toBe(TODAY);
+    expect(tuesday.body.reminderDateUtc).toBe(TOMORROW);
+    expect(monday.body.items.map((item) => item.reminderKey)).toEqual([`${id}:${TODAY}`]);
+    expect(tuesday.body.items.map((item) => item.reminderKey)).toEqual([`${id}:${TOMORROW}`]);
+  });
+
+  it("a cursor from the previous UTC day is refused with INVALID_PAYLOAD and reserves nothing", async () => {
+    const { t, world } = await setup();
+    await seedApprovedLoans(t, world, ["2026-12-01", "2026-12-02", "2026-12-03"]);
+    setClock(MIDNIGHT_END);
+    const first = await queryPage(t, { limit: 1 });
+    expect(first.body.reminderDateUtc).toBe(TODAY);
+    const cursor = first.body.nextCursor as string;
+    expect(cursor).not.toBeNull();
+    const before = await reminderRows(t);
+
+    setClock(MIDNIGHT_START);
+    const answer = await readJson(await postNow(t, PATHS.overdueQuery, queryBody({ cursor })));
+    expect(answer).toMatchObject({ status: 400, body: refusal("INVALID_PAYLOAD") });
+    expect(await reminderRows(t)).toEqual(before);
+
+    // Starting the new day's run from the top works.
+    const fresh = await queryPage(t, { limit: 1 });
+    expect(fresh.status).toBe(200);
+    expect(fresh.body.reminderDateUtc).toBe(TOMORROW);
+  });
+
+  it("the cursor handed out names the date of the run and nothing else about the loan", async () => {
+    const { t, world } = await setup();
+    const ids = await seedApprovedLoans(t, world, ["2026-12-01", "2026-12-02"]);
+    const cursor = (await queryPage(t, { limit: 1 })).body.nextCursor as string;
+    expect(cursor.startsWith(`${TODAY}_`)).toBe(true);
+    expect(cursor).not.toContain(ids[0]);
+    expect(cursor).toMatch(/^[A-Za-z0-9_-]{1,128}$/);
   });
 });
 
@@ -416,7 +569,12 @@ describe("REQ-031-AC3, AC5, AC6: the reminder is recorded once per loan and day"
     expect(await receiptRows(t)).toHaveLength(1);
   });
 
-  it("two write-backs for one loan and day that arrive together record exactly one", async () => {
+  // convex-test runs the two mutations one after the other, so this does not show true
+  // concurrency. What it shows is the rule that makes concurrency safe: the check for an
+  // existing row and the write are one mutation, so whichever runs second finds the
+  // outcome the first one recorded. Convex's own conflict handling for two transactions
+  // that read the same index range is not exercised here.
+  it("two write-backs for one loan and day under different keys, sent at once, record one outcome and refuse the other", async () => {
     const { t, world } = await setup();
     await seedLoan(t, world, { status: "approved", endDate: YESTERDAY });
     const item = await firstItem(t);
@@ -503,7 +661,8 @@ describe("the write-back rechecks the stored loan", () => {
     await t.run(async (ctx) => ctx.db.patch(id, { status: "returned", returnedAt: Date.parse("2026-12-27T18:00:00.000Z") }));
     const answer = await readJson(await postNow(t, PATHS.remindersWriteback, writebackFor(item)));
     expect(answer).toMatchObject({ status: 409, body: refusal("CALLBACK_STATE_CONFLICT") });
-    expect(await reminderRows(t)).toEqual([]);
+    // Only the reservation made when the loan was offered is left: no outcome was recorded.
+    expect(await reminderOutcomes(t)).toEqual(["reserved"]);
     expect(await receiptRows(t)).toEqual([]);
   });
 
@@ -546,7 +705,7 @@ describe("the write-back rechecks the stored loan", () => {
     const { t, item } = await offered();
     const answer = await readJson(await postNow(t, PATHS.remindersWriteback, writebackFor(item, { reminderDateUtc: TOMORROW })));
     expect(answer).toMatchObject({ status: 400, body: refusal("INVALID_PAYLOAD") });
-    expect(await reminderRows(t)).toEqual([]);
+    expect(await reminderOutcomes(t)).toEqual(["reserved"]);
   });
 
   it("refuses an unknown request", async () => {
@@ -556,7 +715,8 @@ describe("the write-back rechecks the stored loan", () => {
       await postNow(t, PATHS.remindersWriteback, reminderBody(id, { eventId: "rem_gone", idempotencyKey: "gone-1" })),
     );
     expect(answer).toMatchObject({ status: 404, body: refusal("REQUEST_NOT_FOUND") });
-    expect(await reminderRows(t)).toEqual([]);
+    // The loan's reservation row stays; nothing was recorded as an outcome.
+    expect(await reminderOutcomes(t)).toEqual(["reserved"]);
   });
 
   it("accepts a write-back that arrives just after midnight for the day it was offered", async () => {
