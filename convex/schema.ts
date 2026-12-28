@@ -1,10 +1,21 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 
+import {
+  borrowStatusValidator,
+  categoryValidator,
+  conditionValidator,
+  outboxStatusValidator,
+  toolStatusValidator,
+} from "./lib/validators";
+
 /*
- * Identity only. A user row is created by the server from the authenticated
- * identity. There is deliberately no role, owner or trusted field: roles come
- * from the server allowlist on each call.
+ * Identity: a user row is created by the server from the authenticated
+ * identity. There is deliberately no role, owner or trusted field on users:
+ * roles come from the server allowlist on each call.
+ *
+ * Tools, borrow requests and the notification outbox are reserved here before
+ * the lifecycle functions that use them. Dates are UTC YYYY-MM-DD strings.
  */
 export default defineSchema({
   users: defineTable({
@@ -12,4 +23,61 @@ export default defineSchema({
     subject: v.string(),
     createdAt: v.number(),
   }).index("by_issuer_subject", ["issuer", "subject"]),
+
+  // A listing is never deleted: removal sets status "removed" and removedAt.
+  tools: defineTable({
+    ownerId: v.id("users"),
+    name: v.string(),
+    category: categoryValidator,
+    condition: conditionValidator,
+    description: v.string(),
+    status: toolStatusValidator,
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    removedAt: v.optional(v.number()),
+  })
+    .index("by_status", ["status"])
+    .index("by_owner", ["ownerId"])
+    .index("by_status_category", ["status", "category"]),
+
+  // toolNameAtRequest and categoryAtRequest are immutable snapshots that hold
+  // no contact data. ownerId is copied from the tool by the server.
+  borrowRequests: defineTable({
+    toolId: v.id("tools"),
+    borrowerId: v.id("users"),
+    ownerId: v.id("users"),
+    toolNameAtRequest: v.string(),
+    categoryAtRequest: categoryValidator,
+    startDate: v.string(),
+    endDate: v.string(),
+    status: borrowStatusValidator,
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    decidedAt: v.optional(v.number()),
+    returnedAt: v.optional(v.number()),
+  })
+    .index("by_tool_status", ["toolId", "status"])
+    .index("by_borrower", ["borrowerId"])
+    .index("by_owner", ["ownerId"])
+    .index("by_status_endDate", ["status", "endDate"]),
+
+  // Durable outbox. An event is written in the same mutation as the state
+  // change that causes it; a signed endpoint delivers it later.
+  notificationOutbox: defineTable({
+    eventId: v.string(),
+    eventType: v.string(),
+    entityId: v.string(),
+    dedupeKey: v.string(),
+    payload: v.union(v.string(), v.record(v.string(), v.any())),
+    status: outboxStatusValidator,
+    attemptCount: v.number(),
+    nextAttemptAt: v.number(),
+    lastErrorCode: v.optional(v.string()),
+    providerRef: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_dedupeKey", ["dedupeKey"])
+    .index("by_status_nextAttemptAt", ["status", "nextAttemptAt"])
+    .index("by_eventId", ["eventId"]),
 });
