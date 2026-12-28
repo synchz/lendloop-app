@@ -41,10 +41,36 @@ export function isProtectedPath(pathname: string): boolean {
   );
 }
 
+const MAX_DECODE_PASSES = 5;
+
+/**
+ * The path part of a value, without query or fragment. A "?" or "#" counts
+ * whether it is written plainly or percent-encoded (also encoded twice), since
+ * a server may decode it before routing. An undecodable value is returned as
+ * it stands, and isProtectedPath treats it as protected.
+ */
+function pathWithoutQueryOrFragment(value: string): string {
+  let current = value;
+  for (let pass = 0; pass < MAX_DECODE_PASSES; pass += 1) {
+    const cut = current.search(/[?#]/);
+    if (cut !== -1) current = current.slice(0, cut);
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(current);
+    } catch {
+      return current;
+    }
+    if (decoded === current) return current;
+    current = decoded;
+  }
+  return current;
+}
+
 /**
  * The sign-in page path. Only a same-site absolute path is accepted, so a
  * setting can never send visitors to another site. Anything else, including a
- * path that would loop through a protected route, falls back to /sign-in.
+ * path that would loop through a protected route (with or without a query or
+ * fragment), falls back to /sign-in.
  */
 export function resolveSignInPath(configured: string | undefined): string {
   const value = (configured ?? "").trim();
@@ -53,7 +79,7 @@ export function resolveSignInPath(configured: string | undefined): string {
   if (value.includes("\\") || hasControlCharacter(value)) {
     return DEFAULT_SIGN_IN_PATH;
   }
-  if (isProtectedPath(value)) return DEFAULT_SIGN_IN_PATH;
+  if (isProtectedPath(pathWithoutQueryOrFragment(value))) return DEFAULT_SIGN_IN_PATH;
   return value;
 }
 
