@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 
 import { RetryButton } from "@/components/retry-button";
 import { statusBadgeClass, statusLabel } from "@/features/requests/messages";
@@ -69,6 +70,8 @@ export type AdminViewProps = {
   status: string | null;
   /** The server's answer to the last action when it refused, or null. */
   error: string | null;
+  /** The Delivery failures section, shown after the other lists when the page is ready. */
+  deliveryFailures?: ReactNode;
 };
 
 /** How many rows each admin list holds at most. It mirrors ADMIN_LIST_LIMIT on the server. */
@@ -80,7 +83,7 @@ export function shownCount(count: number, one: string, many: string): string {
 }
 
 // Shown when the server says a list was cut short. There is no paging yet, so say so.
-const LIMITED_NOTE = `Only the most recent entries are shown. This list stops at ${ADMIN_LIST_SHOWN} entries, and older ones are not shown here.`;
+export const LIMITED_NOTE = `Only the most recent entries are shown. This list stops at ${ADMIN_LIST_SHOWN} entries, and older ones are not shown here.`;
 
 /*
  * Presentation only. It lists the data the admin queries return and offers the
@@ -142,13 +145,14 @@ function Ready(props: AdminViewProps & { state: Extract<AdminState, { kind: "rea
     <>
       {error === null ? null : <p role="alert">{error}</p>}
       <p>
-        Admins can remove any listing, see all loans and mark a lender trusted. Removing a listing keeps its
-        requests and loans. The badge gives no extra rights. Dates are UTC calendar dates and include
-        both the first and the last day.
+        Admins can remove any listing, see all loans and mark a lender trusted, and see notifications that
+        could not be delivered. Removing a listing keeps its requests and loans. The badge gives no extra
+        rights. Dates are UTC calendar dates and include both the first and the last day.
       </p>
       <Listings {...props} listings={state.listings} />
       <Loans loans={state.loans} />
       <Lenders {...props} lenders={state.lenders} />
+      {props.deliveryFailures}
     </>
   );
 }

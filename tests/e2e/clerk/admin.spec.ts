@@ -18,8 +18,9 @@ import {
  * owner lists a tool, the user asks for it), so the three admin lists have something
  * to show whatever ran before. The admin then marks and clears the trusted-lender mark
  * of that owner (leaving it as it was found), and removes the listing; its loan stays
- * in All loans. An ordinary user is refused. The admin page has no list of delivery
- * failures, so none is checked here.
+ * in All loans. An ordinary user is refused. The Delivery failures section is checked
+ * for its heading and a settled state only: which failures exist depends on the
+ * deployment's n8n settings, not on this test.
  */
 
 async function openAdmin(page: Page) {
@@ -71,6 +72,14 @@ test.describe("admin, through the real UI", () => {
         await expect(loan).toContainText(`Dates: ${range.start} to ${range.end}`);
         await expect(loan).toContainText("Status: Pending decision");
         await expect(loan).toContainText(`Lender: ${lenderRef}`);
+
+        const failures = section(page, "Delivery failures");
+        await expect(failures).toBeVisible();
+        await expect(failures).not.toHaveAttribute("aria-busy", "true");
+        await expect(failures.getByRole("alert")).toHaveCount(0);
+        await expect(
+          failures.getByText("No delivery failures.").or(failures.getByRole("heading", { level: 3, name: "Exhausted events" })),
+        ).toBeVisible();
       });
 
       await test.step("the admin marks and clears the trusted-lender mark, leaving it as it was", async () => {
