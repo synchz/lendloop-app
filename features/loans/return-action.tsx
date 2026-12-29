@@ -15,6 +15,8 @@ type Props = {
   onAsk: () => void;
   onConfirm: () => void;
   onCancel: () => void;
+  /** Id of the request card, for focus once the loan is returned. */
+  cardId?: string;
 };
 
 /*
@@ -22,7 +24,17 @@ type Props = {
  * loan returned is final, so the button first opens a confirmation in its place.
  * The button's element id comes from useId, so no request id reaches the page.
  */
-export function ReturnAction({ toolName, startDate, endDate, busy, confirming, onAsk, onConfirm, onCancel }: Props) {
+export function ReturnAction({
+  toolName,
+  startDate,
+  endDate,
+  busy,
+  confirming,
+  onAsk,
+  onConfirm,
+  onCancel,
+  cardId,
+}: Props) {
   const triggerId = useId();
   if (confirming) {
     return (
@@ -34,6 +46,7 @@ export function ReturnAction({ toolName, startDate, endDate, busy, confirming, o
         onConfirm={onConfirm}
         onCancel={onCancel}
         returnFocusId={triggerId}
+        fallbackFocusId={cardId}
       >
         Mark &ldquo;{toolName}&rdquo; ({startDate} to {endDate}) as returned? This ends the loan and can&apos;t be
         undone.

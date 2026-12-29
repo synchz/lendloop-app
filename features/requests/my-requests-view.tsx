@@ -3,6 +3,7 @@ import Link from "next/link";
 import { RetryButton } from "@/components/retry-button";
 import { ReturnAction } from "@/features/loans/return-action";
 
+import { RequestCard } from "./request-card";
 import { RequestSummary } from "./request-summary";
 import type { PendingConfirm } from "./use-action-runner";
 
@@ -120,30 +121,35 @@ function Ready({
       <p>{`${count} ${count === 1 ? "request" : "requests"} shown.`}</p>
       <ul className="card-list" aria-label="My requests">
         {requests.map((request) => (
-          <li key={request.id} className="request-card">
-            <RequestSummary
-              toolName={request.toolName}
-              category={request.category}
-              startDate={request.startDate}
-              endDate={request.endDate}
-              status={request.status}
-              overdue={request.overdue}
-              lastReminderAt={request.lastReminderAt}
-              now={now}
-            />
-            {request.status === "approved" ? (
-              <ReturnAction
-                toolName={request.toolName}
-                startDate={request.startDate}
-                endDate={request.endDate}
-                busy={busyId !== null}
-                confirming={confirm?.id === request.id && confirm.action === "return"}
-                onAsk={() => actions.askConfirm(request.id, "return")}
-                onConfirm={() => void actions.markReturned(request.id)}
-                onCancel={actions.cancelConfirm}
-              />
-            ) : null}
-          </li>
+          <RequestCard key={request.id}>
+            {(cardId) => (
+              <>
+                <RequestSummary
+                  toolName={request.toolName}
+                  category={request.category}
+                  startDate={request.startDate}
+                  endDate={request.endDate}
+                  status={request.status}
+                  overdue={request.overdue}
+                  lastReminderAt={request.lastReminderAt}
+                  now={now}
+                />
+                {request.status === "approved" ? (
+                  <ReturnAction
+                    toolName={request.toolName}
+                    startDate={request.startDate}
+                    endDate={request.endDate}
+                    busy={busyId !== null}
+                    confirming={confirm?.id === request.id && confirm.action === "return"}
+                    onAsk={() => actions.askConfirm(request.id, "return")}
+                    onConfirm={() => void actions.markReturned(request.id)}
+                    onCancel={actions.cancelConfirm}
+                    cardId={cardId}
+                  />
+                ) : null}
+              </>
+            )}
+          </RequestCard>
         ))}
       </ul>
     </>

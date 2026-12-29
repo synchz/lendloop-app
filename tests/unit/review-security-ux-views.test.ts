@@ -121,6 +121,21 @@ describe("Decline asks for confirmation", () => {
     expect([...html.matchAll(/<button[^>]*disabled=""/g)]).toHaveLength(2);
   });
 
+  it("describes the group with its question", () => {
+    const html = renderIncoming({ confirm: { id: PENDING.id, action: "decline" } });
+    const describedBy = /<div[^>]*role="group"[^>]*aria-describedby="([^"]+)"/.exec(html)?.[1];
+    expect(describedBy).toBeTruthy();
+    const question = new RegExp(`<p id="${describedBy}">([\\s\\S]*?)</p>`).exec(html)?.[1] ?? "";
+    expect(text(question)).toContain("Decline the request for “Cordless drill” from 2027-01-10 to 2027-01-12?");
+  });
+
+  it("gives each request card an id and lets it take focus from script only", () => {
+    const html = renderIncoming({ confirm: { id: PENDING.id, action: "decline" } });
+    const cards = [...html.matchAll(/<li id="([^"]+)" class="request-card" tabindex="-1">/g)];
+    expect(cards).toHaveLength(1);
+    expect(cards[0][1]).not.toContain(PENDING.id);
+  });
+
   it("puts no request id into the page, also in element ids", () => {
     for (const confirm of [null, { id: PENDING.id, action: "decline" as const }]) {
       expect(renderIncoming({ confirm })).not.toContain(PENDING.id);
@@ -152,6 +167,22 @@ describe("Mark returned asks for confirmation", () => {
     expect(buttonLabels(html)).toEqual(["Mark returned"]);
     expect(html).toContain('aria-label="Mark returned: Cordless drill, 2026-12-20 to 2026-12-24"');
     expect(html).not.toContain(LOAN.id);
+  });
+
+  it("describes the return group with its question, on both views", () => {
+    for (const html of [
+      renderMine({ confirm: { id: LOAN.id, action: "return" } }),
+      renderIncoming({
+        state: { kind: "ready", requests: [{ ...PENDING, status: "approved" }] },
+        confirm: { id: PENDING.id, action: "return" },
+      }),
+    ]) {
+      const describedBy = /<div[^>]*role="group"[^>]*aria-describedby="([^"]+)"/.exec(html)?.[1];
+      expect(describedBy).toBeTruthy();
+      const question = new RegExp(`<p id="${describedBy}">([\\s\\S]*?)</p>`).exec(html)?.[1] ?? "";
+      expect(text(question)).toMatch(/^Mark “Cordless drill” \(.+\) as returned\? This ends the loan and can't be undone\.$/);
+      expect(html).toMatch(/<li id="[^"]+" class="request-card" tabindex="-1">/);
+    }
   });
 
   it("does not open a return confirmation for a decline of the same id", () => {
