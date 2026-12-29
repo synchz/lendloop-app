@@ -1,8 +1,18 @@
 # LendLoop
 
-https://github.com/user-attachments/assets/e0e0cdbc-8eca-4fe7-b07c-e679e376c7db
+https://github.com/user-attachments/assets/049f99f6-f4e9-4ef2-8024-ce0a14bf6856
 
-The demo above (under three minutes, with narration) walks through the public page, browsing, adding a listing, a borrow request with the date checks, the decline confirmation, approval and return, and the admin panel with its delivery failures section. If the player does not load, [download the video file](docs/demo/lendloop-demo.mp4).
+The demo above (about two minutes, with narration) walks through the public page, browsing, adding a listing, a borrow request with the date checks, decline, approval and return, the overdue reminder, and the admin panel with its delivery failures section.
+
+### Short clips
+
+**n8n in action** (under a minute): the three workflows, a request notification run, and a failed write-back going to the error workflow and showing under Delivery failures.
+
+https://github.com/user-attachments/assets/7498a4c5-4d70-441b-a1ed-89cd20b1f063
+
+**Architecture** (under a minute): Next.js, Clerk, Convex and n8n, signed webhooks, retries and idempotent write-backs, and role checks in Convex.
+
+https://github.com/user-attachments/assets/1d3adbe0-f6f4-47c7-b58a-f26ee472fda4
 
 Neighbourhood tool-lending board. Neighbours list tools they are willing to lend, ask to borrow from each other for a date range, and the owner approves or declines. When a request changes state, and when an approved loan is past its end date, a self-hosted n8n sends a notification or a daily reminder. In this take-home the "delivery" is a mock record; nothing is sent to a person.
 
