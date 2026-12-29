@@ -60,7 +60,7 @@ Stable failure codes: `WRITEBACK_RETRIES_EXHAUSTED`, `OVERDUE_QUERY_RETRIES_EXHA
 
 ## Failure path
 
-How a request notification that cannot be delivered ends up as a visible failure. Two kinds of failure reach the admin view: an outbox event that Convex gave up on (exhausted), and a failure report that the error workflow sent after a failed n8n run. The admin view of both is the Convex query `admin:listDeliveryFailures`; no page in the app calls it yet.
+How a request notification that cannot be delivered ends up as a visible failure. Two kinds of failure reach the admin view: an outbox event that Convex gave up on (exhausted), and a failure report that the error workflow sent after a failed n8n run. Both are shown to admins in the **Delivery failures** section of the admin page (`/admin`), which reads the admin-only Convex query `admin:listDeliveryFailures`.
 
 ```mermaid
 sequenceDiagram
@@ -71,7 +71,7 @@ sequenceDiagram
     participant E as n8n error handler
     participant H as Convex HTTP actions
     participant Q as Convex query admin:listDeliveryFailures
-    participant A as Admin
+    participant A as Admin page (Delivery failures)
 
     R->>R: change the request and insert a pending outbox row, in one transaction
     Note over D: the 60 s sweep schedules the dispatcher when a row is due
@@ -94,8 +94,8 @@ sequenceDiagram
             H->>H: verify the signature, store an automationFailures row
         end
     end
-    A->>Q: admin query admin:listDeliveryFailures
-    Q-->>A: exhausted events and workflow failure reports, newest first
+    A->>Q: open /admin, which subscribes to the admin-only query
+    Q-->>A: Delivery failures section: exhausted events and workflow failure reports, newest first
 ```
 
 - The retry rules are in `convex/domain/dispatch.ts` (`classifyStatus`, `BACKOFF_BASE_MS`, `DISPATCH.MAX_ATTEMPTS`) and the dispatcher is `dispatchPending` in `convex/automation.ts`. A row that waits because `N8N_WEBHOOK_URL` or the secret is not set goes back to `pending` without counting the attempt, and is not listed as a failure.

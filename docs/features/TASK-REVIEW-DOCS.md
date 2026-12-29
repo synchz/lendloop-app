@@ -80,7 +80,7 @@ Searched: every export in `app/`, `components/`, `features/`, `lib/`, `convex/`,
 - The Mermaid diagram was checked by reading it against the code, not by rendering it here. GitHub renders Mermaid blocks.
 - Older feature notes (for example TASK-DOCS and TASK-SETUP) still name README sections as they were when those tasks ran. They are records of those tasks and were not rewritten; the table above shows where each section is now.
 - The live demo link was not opened from the environment where this change was made.
-- No page shows delivery failures yet. A later change adds an admin "Delivery failures" section; the diagram and the known limit will need updating then.
+- When this note was written, no page showed delivery failures. The admin page now has a Delivery failures section, and the diagram and the known limit name it (see [TASK-REVIEW-N8N](TASK-REVIEW-N8N.md)).
 
 ## Tests and evidence
 
@@ -100,8 +100,10 @@ Test counts measured on `aaafc2f` with `npx vitest run` and a count of the test 
 ## Follow-ups
 
 - Done in a review follow-up: `EVENT_ID_MAX`, `PROVIDER_REF_MAX` and `ERROR_CODE_MAX` are removed.
-- When the admin "Delivery failures" section exists, update the last step of the diagram in `n8n/README.md` and the README known limit.
+- Done on the delivery failures branch: the last step of the diagram in `n8n/README.md` and the README known limit now name the admin page's Delivery failures section.
 - Done in a review follow-up: the link test in `tests/unit/repo-boundary.test.ts` now also checks that each `#anchor` in a relative link matches a heading in the target file.
+- Done in a review follow-up: the README section "Why there are so many tests" now starts with the business scenarios, the authorization boundaries and the integration coverage, and gives the count after them.
+- A reviewer journey check once the live demo is redeployed: open the live demo, play the video, follow every README link and check that the Mermaid diagrams render on GitHub.
 
 ## Review follow-ups
 

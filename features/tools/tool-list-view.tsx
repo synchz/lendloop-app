@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { RetryButton } from "@/components/retry-button";
 import { TOOL_CATEGORIES } from "@/convex/domain/catalog";
 
 import { labelFor } from "./messages";
@@ -90,14 +91,24 @@ function Body({
         </p>
       );
     case "error":
-      return <p role="alert">Could not load the tools. Please try again later.</p>;
+      return (
+        <>
+          <p role="alert">Could not load the tools. Please try again later.</p>
+          <RetryButton />
+        </>
+      );
     case "ready": {
       if (state.tools.length === 0) {
         return (
           <p role="status">
-            {category === ""
-              ? "No tools are listed yet. Check back soon."
-              : "No tools in this category right now."}
+            {category === "" ? (
+              <>
+                No tools are listed yet. Check back soon, or share one of yours from{" "}
+                <Link href="/my-listings">My listings</Link>.
+              </>
+            ) : (
+              "No tools in this category right now. Choose All categories to see every tool."
+            )}
           </p>
         );
       }

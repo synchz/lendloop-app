@@ -49,7 +49,7 @@ const INCOMING: IncomingRequestRow = { ...MINE, borrowerRef: "Neighbour 0A1B2C3"
 function renderMine(props: Partial<MyRequestsViewProps> & Pick<MyRequestsViewProps, "state">): string {
   return renderToStaticMarkup(
     createElement(MyRequestsView, {
-      actions: { markReturned: noop },
+      actions: { markReturned: noop, askConfirm: () => undefined, cancelConfirm: () => undefined },
       busyId: null,
       status: null,
       error: null,
@@ -63,7 +63,7 @@ function renderIncoming(
 ): string {
   return renderToStaticMarkup(
     createElement(IncomingRequestsView, {
-      actions: { approve: noop, decline: noop, markReturned: noop },
+      actions: { approve: noop, decline: noop, markReturned: noop, askConfirm: () => undefined, cancelConfirm: () => undefined },
       busyId: null,
       status: null,
       error: null,

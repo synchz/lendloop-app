@@ -1,3 +1,5 @@
+import { RetryButton } from "@/components/retry-button";
+
 import Link from "next/link";
 
 import { ListingForm, EMPTY_LISTING, type ListingValues } from "./listing-form";
@@ -77,7 +79,12 @@ function Body(props: MyListingsViewProps) {
         </p>
       );
     case "error":
-      return <p role="alert">Could not load your listings. Please try again later.</p>;
+      return (
+        <>
+          <p role="alert">Could not load your listings. Please try again later.</p>
+          <RetryButton />
+        </>
+      );
     case "ready":
       return <Ready {...props} listings={state.listings} />;
   }

@@ -84,6 +84,12 @@ Then read the [threat model](docs/security-and-data-minimization.md#threat-model
 
 ### Why there are so many tests
 
+Start with what the tests cover, not with the count:
+
+- **Business scenarios.** `tests/requests`, `tests/loans` and `tests/tools` run the real Convex queries and mutations in memory (`convex-test`): listing a tool, requesting it, approving, declining, marking returned, overlapping dates, the pending-request limit, expired requests and overdue reminders.
+- **Authorization boundaries.** The same suites and `tests/admin` call functions as the wrong user: a caller who is not a party to a request gets `REQUEST_NOT_FOUND`, only the owner decides, and only an allowlisted admin reaches the admin functions.
+- **Integration.** `tests/automation`, `tests/dispatch` and `tests/integration` cover the signed contract between Convex and n8n, including the JavaScript of the n8n Code nodes and shared golden vectors. The Playwright suites drive a browser; the Clerk journeys take two users from listing to return against a local Convex deployment.
+
 `npx vitest run` on `aaafc2f` runs 5,823 tests in 131 files, all passing. That is a lot for an app of this size. The reason is that most tests are table-driven boundary and edge cases. Few of them are separate feature scenarios.
 
 - `tests/` holds 416 `it.each` tables, 8 `describe.each` blocks and 2,454 plain `it(` or `test(` calls. 74 of the plain calls are in the Playwright suites (`tests/e2e`, `tests/accessibility`), which are outside the Vitest run. The other 2,380 plain calls and the 416 tables give 5,823 tests: each table row is its own test.
@@ -121,4 +127,4 @@ Pending requests are limited so one account cannot flood another's incoming list
 - `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` lets every Code node on that n8n read its whole environment. Run an n8n for LendLoop alone.
 - The request lists compute the overdue flag inside a Convex query, so it can lag until the list is read again.
 - Delivery is a mock. There is no signed contact lookup, so no real channel exists.
-- Delivery failures are stored in Convex and read through the admin query `admin:listDeliveryFailures`; no page shows them yet.
+- Delivery failures (exhausted events and failed n8n runs) are shown to admins in the Delivery failures section of the admin page, read only; see the [failure path](n8n/README.md#failure-path). Recovering an exhausted event is still a manual step in the Convex dashboard.

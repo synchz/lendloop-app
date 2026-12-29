@@ -1,0 +1,65 @@
+Page: /dashboard (ordinary user)
+Final URL path: /dashboard
+
+Checks:
+  [pass] form controls have an accessible name: 0 controls, 0 without a name
+  [pass] one h1 and no skipped heading level: outline h1 "Dashboard", h2 "Browse tools", h2 "My listings", h2 "My requests", h2 "Incoming requests"
+  [pass] landmarks exist: main 1, banner 1, navigation 1, contentinfo 0
+  [pass] images have alt: 0 images, 0 without alt
+  [pass] buttons and links have a name: 11 buttons and links, 0 without a name
+  [pass] first Tab reaches the skip link: first focus: Skip to main content
+  [pass] focus is visible: 7 elements reached, 0 without a focus indicator
+  [pass] no Content Security Policy violation: none reported
+
+Tab order (first presses):
+  1. Skip to main content
+  2. LendLoop
+  3. Dashboard
+  4. Browse tools
+  5. My listings
+  6. My requests
+  7. Incoming requests
+
+Accessibility tree (page.ariaSnapshot of <body>):
+- link "Skip to main content":
+  - /url: "#main-content"
+- banner:
+  - link "LendLoop":
+    - /url: /dashboard
+  - navigation "Primary":
+    - link "Dashboard":
+      - /url: /dashboard
+    - link "Browse tools":
+      - /url: /tools
+    - link "My listings":
+      - /url: /my-listings
+    - link "My requests":
+      - /url: /my-requests
+    - link "Incoming requests":
+      - /url: /incoming-requests
+- main:
+  - region "Dashboard":
+    - heading "Dashboard" [level=1]
+    - paragraph: Welcome back — share your tools or borrow from neighbours.
+    - list "Your lending and borrowing":
+      - listitem:
+        - heading "Browse tools" [level=2]:
+          - link "Browse tools":
+            - /url: /tools
+        - paragraph: Find tools available to borrow from your neighbourhood.
+      - listitem:
+        - heading "My listings" [level=2]:
+          - link "My listings":
+            - /url: /my-listings
+        - paragraph: Add a new tool or manage your existing listings.
+      - listitem:
+        - heading "My requests" [level=2]:
+          - link "My requests":
+            - /url: /my-requests
+        - paragraph: See the status of tools you have asked to borrow.
+      - listitem:
+        - heading "Incoming requests" [level=2]:
+          - link "Incoming requests":
+            - /url: /incoming-requests
+        - paragraph: Approve or decline requests on your own tools.
+- alert

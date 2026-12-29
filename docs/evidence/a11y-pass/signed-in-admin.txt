@@ -1,0 +1,104 @@
+Page: /admin (admin)
+Final URL path: /admin
+
+Checks:
+  [pass] form controls have an accessible name: 0 controls, 0 without a name
+  [pass] one h1 and no skipped heading level: outline h1 "Admin", h2 "Listings", h2 "All loans", h2 "Trusted lenders"
+  [pass] landmarks exist: main 1, banner 1, navigation 1, contentinfo 0
+  [pass] images have alt: 1 images, 0 without alt
+  [pass] buttons and links have a name: 12 buttons and links, 0 without a name
+  [pass] first Tab reaches the skip link: first focus: Skip to main content
+  [pass] focus is visible: 12 elements reached, 0 without a focus indicator
+  [pass] no Content Security Policy violation: none reported
+
+Tab order (first presses):
+  1. Skip to main content
+  2. LendLoop
+  3. Dashboard
+  4. Browse tools
+  5. My listings
+  6. My requests
+  7. Incoming requests
+  8. Admin
+  9. Open user menu
+  10. Mark trusted for Neighbour 1443UN0
+  11. Mark trusted for Neighbour 0LE2I2N
+  12. Mark trusted for Neighbour 1HHVSZM
+
+Accessibility tree (page.ariaSnapshot of <body>):
+- link "Skip to main content":
+  - /url: "#main-content"
+- banner:
+  - link "LendLoop":
+    - /url: /dashboard
+  - navigation "Primary":
+    - link "Dashboard":
+      - /url: /dashboard
+    - link "Browse tools":
+      - /url: /tools
+    - link "My listings":
+      - /url: /my-listings
+    - link "My requests":
+      - /url: /my-requests
+    - link "Incoming requests":
+      - /url: /incoming-requests
+    - link "Admin":
+      - /url: /admin
+  - button "Open user menu":
+    - img "'s logo"
+- main:
+  - region "Admin":
+    - heading "Admin" [level=1]
+    - status
+    - paragraph: Admins can remove any listing, see all loans and mark a lender trusted. Removing a listing keeps its requests and loans. The badge gives no extra rights. Dates are UTC calendar dates and include both the first and the last day.
+    - region "Listings":
+      - heading "Listings" [level=2]
+      - status: There are no active listings.
+    - region "All loans":
+      - heading "All loans" [level=2]
+      - paragraph: 9 loans shown.
+      - list "All loans":
+        - listitem:
+          - strong: E2E Cordless drill my8k0bd6
+          - text: "Category: Tools Dates: 2027-01-08 to 2027-01-10 Status: Declined Lender: Neighbour 0LE2I2N Borrower: Neighbour 1HHVSZM"
+        - listitem:
+          - strong: E2E Cordless drill my8k0bd6
+          - text: "Category: Tools Dates: 2027-01-01 to 2027-01-03 Status: Returned Lender: Neighbour 0LE2I2N Borrower: Neighbour 1HHVSZM"
+        - listitem:
+          - strong: E2E Tile cutter my8jtjh5
+          - text: "Category: Tools Dates: 2027-01-02 to 2027-01-04 Status: Declined Lender: Neighbour 0LE2I2N Borrower: Neighbour 1HHVSZM"
+        - listitem:
+          - strong: E2E Cordless drill my8jnenr
+          - text: "Category: Tools Dates: 2027-01-08 to 2027-01-10 Status: Declined Lender: Neighbour 0LE2I2N Borrower: Neighbour 1HHVSZM"
+        - listitem:
+          - strong: E2E Cordless drill my8jnenr
+          - text: "Category: Tools Dates: 2027-01-01 to 2027-01-03 Status: Returned Lender: Neighbour 0LE2I2N Borrower: Neighbour 1HHVSZM"
+        - listitem:
+          - strong: E2E Tile cutter my8jhdjj
+          - text: "Category: Tools Dates: 2027-01-02 to 2027-01-04 Status: Declined Lender: Neighbour 0LE2I2N Borrower: Neighbour 1HHVSZM"
+        - listitem:
+          - strong: E2E Cordless drill my8jfsos
+          - text: "Category: Tools Dates: 2027-01-08 to 2027-01-10 Status: Declined Lender: Neighbour 0LE2I2N Borrower: Neighbour 1HHVSZM"
+        - listitem:
+          - strong: E2E Cordless drill my8jfsos
+          - text: "Category: Tools Dates: 2027-01-01 to 2027-01-03 Status: Returned Lender: Neighbour 0LE2I2N Borrower: Neighbour 1HHVSZM"
+        - listitem:
+          - strong: E2E Tile cutter my8j9w0y
+          - text: "Category: Tools Dates: 2027-01-02 to 2027-01-04 Status: Declined Lender: Neighbour 0LE2I2N Borrower: Neighbour 1HHVSZM"
+    - region "Trusted lenders":
+      - heading "Trusted lenders" [level=2]
+      - paragraph: 3 lenders shown.
+      - list "Trusted lenders":
+        - listitem:
+          - strong: Neighbour 1443UN0
+          - text: Not a trusted lender
+          - button "Mark trusted for Neighbour 1443UN0": Mark trusted
+        - listitem:
+          - strong: Neighbour 0LE2I2N
+          - text: Not a trusted lender
+          - button "Mark trusted for Neighbour 0LE2I2N": Mark trusted
+        - listitem:
+          - strong: Neighbour 1HHVSZM
+          - text: Not a trusted lender
+          - button "Mark trusted for Neighbour 1HHVSZM": Mark trusted
+- alert

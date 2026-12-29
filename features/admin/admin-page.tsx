@@ -8,6 +8,7 @@ import { errorCodeOf } from "@/features/tools/messages";
 import { resolveConvexUrl } from "@/lib/convex-config";
 
 import { AdminView, type AdminActions, type AdminState } from "./admin-view";
+import { DeliveryFailuresSection } from "./delivery-failures";
 import { describeAdminError } from "./messages";
 import {
   isAdminRef,
@@ -132,6 +133,7 @@ function LiveAdmin() {
       busyId={busyId}
       status={status}
       error={error}
+      deliveryFailures={state.kind === "ready" ? <DeliveryFailuresSection /> : null}
     />
   );
 }

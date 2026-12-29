@@ -21,3 +21,5 @@ One note per task. Each note uses the same sections: Requirement, Use cases, Acc
 | TASK-FINAL-FOLLOWUP | [Guidance files out of the repository, neutral comments, signed-in journeys and small fixes](TASK-FINAL-FOLLOWUP.md) |
 | TASK-UI-POLISH | [Warm Neighbourhood Tool Library visual design](TASK-UI-POLISH.md) |
 | TASK-REVIEW-DOCS | [Reviewer guide, shorter README, threat model and failure path](TASK-REVIEW-DOCS.md) |
+| TASK-REVIEW-SECURITY-UX | [Security headers, form limits, confirmations, reminder line, admin counts and the accessibility pass](TASK-REVIEW-SECURITY-UX.md) |
+| TASK-REVIEW-N8N | [Delivery failures on the admin page](TASK-REVIEW-N8N.md) |

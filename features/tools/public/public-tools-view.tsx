@@ -1,3 +1,5 @@
+import { RetryButton } from "@/components/retry-button";
+
 export type PublicToolRow = { name: string; category: string };
 
 export type PublicToolsState =
@@ -30,7 +32,12 @@ function Body({ state }: { state: PublicToolsState }) {
     case "unavailable":
       return <p role="status">The list of available tools can&apos;t be shown right now.</p>;
     case "error":
-      return <p role="alert">Could not load the available tools. Please try again later.</p>;
+      return (
+        <>
+          <p role="alert">Could not load the available tools. Please try again later.</p>
+          <RetryButton />
+        </>
+      );
     case "ready":
       if (state.tools.length === 0) {
         return <p role="status">No tools are available right now. Please check back soon.</p>;

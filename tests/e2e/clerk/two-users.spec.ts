@@ -80,10 +80,17 @@ test.describe("two users: request, approve, decline and return", () => {
         await page.goto("/incoming-requests");
         await waitForLoaded(page);
         await page.getByRole("button", { name: declineName(second), exact: true }).click();
+        // Declining is final, so it asks first; focus moves to the confirmation.
+        const confirmDecline = page.getByRole("group", {
+          name: `Confirm decline of request for ${tool} from ${second.start} to ${second.end}`,
+        });
+        await expect(confirmDecline).toBeFocused();
+        await confirmDecline.getByRole("button", { name: "Confirm decline" }).click();
         await expect(statusWith(page, "Request declined.")).toBeVisible();
-        await expect(requestRow(page, "Incoming requests", tool, second.start, second.end)).toContainText(
-          "Status: Declined",
-        );
+        const declinedRow = requestRow(page, "Incoming requests", tool, second.start, second.end);
+        await expect(declinedRow).toContainText("Status: Declined");
+        // The Decline button is gone with the change, so focus moves to the updated card.
+        await expect(declinedRow).toBeFocused();
         await expect(page.getByRole("button", { name: declineName(second), exact: true })).toHaveCount(0);
       });
 
@@ -96,9 +103,18 @@ test.describe("two users: request, approve, decline and return", () => {
         await expect(approved).toContainText("Status: Approved");
         await expect(declined).toContainText("Status: Declined");
         await expect(declined.getByRole("button")).toHaveCount(0);
+        // Cancel first: the loan stays approved and focus goes back to Mark returned.
         await page.getByRole("button", { name: returnName, exact: true }).click();
+        const confirmReturn = page.getByRole("group", { name: `Confirm return of ${tool}, ${first.start} to ${first.end}` });
+        await expect(confirmReturn).toBeFocused();
+        await confirmReturn.getByRole("button", { name: "Cancel" }).click();
+        await expect(page.getByRole("button", { name: returnName, exact: true })).toBeFocused();
+        await expect(approved).toContainText("Status: Approved");
+        await page.getByRole("button", { name: returnName, exact: true }).click();
+        await confirmReturn.getByRole("button", { name: "Confirm return" }).click();
         await expect(statusWith(page, "Marked as returned.")).toBeVisible();
         await expect(approved).toContainText("Status: Returned");
+        await expect(approved).toBeFocused();
         await expect(page.getByRole("button", { name: returnName, exact: true })).toHaveCount(0);
       });
 
