@@ -23,3 +23,4 @@ One note per task. Each note uses the same sections: Requirement, Use cases, Acc
 | TASK-REVIEW-DOCS | [Reviewer guide, shorter README, threat model and failure path](TASK-REVIEW-DOCS.md) |
 | TASK-REVIEW-SECURITY-UX | [Security headers, form limits, confirmations, reminder line, admin counts and the accessibility pass](TASK-REVIEW-SECURITY-UX.md) |
 | TASK-REVIEW-N8N | [Delivery failures on the admin page](TASK-REVIEW-N8N.md) |
+| TASK-NAV-CACHE | [Client-side navigation, one shared Convex session and remembered results](TASK-NAV-CACHE-navigation-loading.md) |

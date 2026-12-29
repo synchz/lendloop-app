@@ -1,8 +1,6 @@
 "use client";
 
-import { useQuery } from "convex/react";
-
-import { ErrorBoundary } from "@/features/tools/connection";
+import { ErrorBoundary, useCachedQuery } from "@/features/tools/connection";
 
 import { DeliveryFailuresView } from "./delivery-failures-view";
 import { listDeliveryFailuresRef } from "./references";
@@ -23,7 +21,7 @@ export function DeliveryFailuresSection() {
 }
 
 function LiveDeliveryFailures() {
-  const failures = useQuery(listDeliveryFailuresRef, {});
+  const failures = useCachedQuery(listDeliveryFailuresRef, {});
   return (
     <DeliveryFailuresView state={failures === undefined ? { kind: "loading" } : { kind: "ready", failures }} />
   );

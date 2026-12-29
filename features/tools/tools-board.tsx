@@ -1,13 +1,12 @@
 "use client";
 
-import { useQuery } from "convex/react";
 import { makeFunctionReference } from "convex/server";
 import { useState } from "react";
 
 import { TOOL_CATEGORIES, type ToolCategory } from "@/convex/domain/catalog";
 import { resolveConvexUrl } from "@/lib/convex-config";
 
-import { AuthedConvex, ErrorBoundary, useSessionGate } from "./connection";
+import { ErrorBoundary, useCachedQuery, useHasSharedSession, useSessionGate } from "./connection";
 import { ToolListView, type ToolListState, type ToolRow } from "./tool-list-view";
 
 const listActive = makeFunctionReference<"query", { category?: ToolCategory }, ToolRow[]>(
@@ -32,29 +31,28 @@ const ignore = () => undefined;
  * NEXT_PUBLIC_CONVEX_URL the page still renders, with a clear notice.
  */
 export function ToolsBoard() {
+  const shared = useHasSharedSession();
   const url = resolveConvexUrl(process.env.NEXT_PUBLIC_CONVEX_URL);
-  if (url === null) {
+  if (url === null || !shared) {
     return <ToolListView state={{ kind: "unavailable" }} category="" onCategoryChange={ignore} />;
   }
   return (
-    <AuthedConvex url={url}>
-      <ErrorBoundary
-        fallback={<ToolListView state={{ kind: "error" }} category="" onCategoryChange={ignore} />}
-      >
-        <LiveToolList />
-      </ErrorBoundary>
-    </AuthedConvex>
+    <ErrorBoundary
+      fallback={<ToolListView state={{ kind: "error" }} category="" onCategoryChange={ignore} />}
+    >
+      <LiveToolList />
+    </ErrorBoundary>
   );
 }
 
 function LiveToolList() {
   const gate = useSessionGate();
   const [category, setCategory] = useState<ToolCategory | "">("");
-  const tools = useQuery(
+  const tools = useCachedQuery(
     listActive,
     gate === "ready" ? (category === "" ? {} : { category }) : "skip",
   );
-  const own = useQuery(listOwn, gate === "ready" ? {} : "skip");
+  const own = useCachedQuery(listOwn, gate === "ready" ? {} : "skip");
 
   let state: ToolListState;
   if (gate === "signed-out") state = { kind: "signed-out" };

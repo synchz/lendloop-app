@@ -1,8 +1,8 @@
 "use client";
 
-import { useQuery } from "convex/react";
+import Link from "next/link";
 
-import { AuthedConvex, ErrorBoundary, useSessionGate } from "@/features/tools/connection";
+import { ErrorBoundary, useCachedQuery, useHasSharedSession, useSessionGate } from "@/features/tools/connection";
 import { resolveConvexUrl } from "@/lib/convex-config";
 
 import { isAdminRef } from "./references";
@@ -15,20 +15,19 @@ import { isAdminRef } from "./references";
  * admin function check the role again on the server.
  */
 export function AdminNavLink() {
+  const shared = useHasSharedSession();
   const url = resolveConvexUrl(process.env.NEXT_PUBLIC_CONVEX_URL);
-  if (url === null) return null;
+  if (url === null || !shared) return null;
   return (
-    <AuthedConvex url={url}>
-      <ErrorBoundary fallback={null}>
-        <LiveAdminLink />
-      </ErrorBoundary>
-    </AuthedConvex>
+    <ErrorBoundary fallback={null}>
+      <LiveAdminLink />
+    </ErrorBoundary>
   );
 }
 
 function LiveAdminLink() {
   const gate = useSessionGate();
-  const who = useQuery(isAdminRef, gate === "ready" ? {} : "skip");
-  if (who?.isAdmin === true) return <a href="/admin">Admin</a>;
+  const who = useCachedQuery(isAdminRef, gate === "ready" ? {} : "skip");
+  if (who?.isAdmin === true) return <Link href="/admin">Admin</Link>;
   return null;
 }
