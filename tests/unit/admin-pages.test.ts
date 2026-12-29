@@ -105,6 +105,7 @@ describe("client function references match the server exports", () => {
     ["admin:listListings", anyApi.admin.listListings],
     ["admin:listLoans", anyApi.admin.listLoans],
     ["admin:listLenders", anyApi.admin.listLenders],
+    ["admin:listDeliveryFailures", anyApi.admin.listDeliveryFailures],
     ["admin:removeListing", anyApi.admin.removeListing],
     ["admin:markTrusted", anyApi.admin.markTrusted],
     ["admin:unmarkTrusted", anyApi.admin.unmarkTrusted],
@@ -133,6 +134,7 @@ describe("client function references match the server exports", () => {
       "features/admin/admin-view.tsx",
       "features/admin/admin-page.tsx",
       "features/admin/admin-nav-link.tsx",
+      "features/admin/delivery-failures.tsx",
     ]) {
       const source = readFileSync(resolve(root, file), "utf8");
       expect(source, file).not.toMatch(/\brole:|\bisAdmin:\s*(true|false)|\btrusted:|\btrustedLender:\s*(true|false)\b|\bownerId\b|\bstatus:\s*"|Date\.now|new Date/);

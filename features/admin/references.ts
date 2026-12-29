@@ -1,6 +1,7 @@
 import { makeFunctionReference } from "convex/server";
 
 import type { AdminLenderRow, AdminListingRow, AdminLoanRow } from "./admin-view";
+import type { DeliveryFailures } from "./delivery-failures-view";
 
 /*
  * References to the Convex functions the admin page calls. Arguments are only an
@@ -26,6 +27,10 @@ export const listLoansRef = makeFunctionReference<"query", Record<string, never>
 
 export const listLendersRef = makeFunctionReference<"query", Record<string, never>, List<AdminLenderRow>>(
   "admin:listLenders",
+);
+
+export const listDeliveryFailuresRef = makeFunctionReference<"query", Record<string, never>, DeliveryFailures>(
+  "admin:listDeliveryFailures",
 );
 
 export const removeListingRef = makeFunctionReference<

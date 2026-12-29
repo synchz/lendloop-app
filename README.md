@@ -121,4 +121,4 @@ Pending requests are limited so one account cannot flood another's incoming list
 - `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` lets every Code node on that n8n read its whole environment. Run an n8n for LendLoop alone.
 - The request lists compute the overdue flag inside a Convex query, so it can lag until the list is read again.
 - Delivery is a mock. There is no signed contact lookup, so no real channel exists.
-- Delivery failures are stored in Convex and read through the admin query `admin:listDeliveryFailures`; no page shows them yet.
+- Delivery failures (exhausted events and failed n8n runs) are shown to admins in the Delivery failures section of the admin page, read only; see the [failure path](n8n/README.md#failure-path). Recovering an exhausted event is still a manual step in the Convex dashboard.
