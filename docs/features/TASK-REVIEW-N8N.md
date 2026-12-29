@@ -69,3 +69,9 @@ Local run with real rows: the local Convex deployment had a random signing secre
 
 - Owner decision on an admin replay of exhausted events, then a button in this section.
 - Paging for the admin lists.
+- Show workflow failure report rows through a live n8n error workflow: fail a run in a local n8n with the error workflow linked, and check that its report appears in this section. So far the report rows are covered by the view tests and by rows added directly to a local deployment, not by a live run.
+
+## Review follow-ups
+
+- The view keeps its own copy of the response types. Two type checks in `tests/unit/delivery-failures-view.test.ts` now run in `npm run typecheck`: what `admin:listDeliveryFailures` returns (`AdminDeliveryFailures` in `convex/admin.ts`) must fit the view's types, and each row type must have the same fields as the server's. Removing a field from the view's row type makes the type check fail. No server code changed.
+- Narrow layout with long ids: two failure reports with 128-character ids for the event, workflow, execution and correlation (the contract's maximum for these tokens) were added to a local Convex deployment, next to the exhausted events of earlier local runs. At 360 px, signed in as the admin, the page did not scroll sideways, no element of the section extended past it, and no element clipped its content: the ids wrap inside their cards. This was a one-off local check; the Clerk journey that keeps `/admin` from scrolling sideways at 360 px runs against whatever rows the deployment holds.
