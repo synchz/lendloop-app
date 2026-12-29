@@ -2,7 +2,7 @@
 
 ## Requirement
 
-Review follow-up, documentation part. Make the public repository easy for a reviewer to skim and to find their way around, and document the security model and the n8n failure path. Documentation only: no application, Convex, workflow export or test code changes.
+Review follow-up, documentation part. Make the public repository easy for a reviewer to skim and to find their way around, and document the security model and the n8n failure path. The first change was documentation only: no application, Convex, workflow export or test code changes. A later review follow-up removed three unused constants from `convex/domain/automationContract.ts` and added an anchor check to `tests/unit/repo-boundary.test.ts` (see Review follow-ups). No workflow export changed.
 
 ## Use cases
 
