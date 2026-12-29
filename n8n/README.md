@@ -58,6 +58,50 @@ Error Trigger -> Sanitize failure -> Report failure -> Stop if not reported
 
 Stable failure codes: `WRITEBACK_RETRIES_EXHAUSTED`, `OVERDUE_QUERY_RETRIES_EXHAUSTED` (transient); `WRITEBACK_REJECTED`, `WRITEBACK_CONFLICT`, `MOCK_DELIVERY_FAILED`, `OVERDUE_QUERY_REJECTED`, `OVERDUE_RESPONSE_INVALID`, `OVERDUE_CURSOR_REPEATED`, `OVERDUE_PAGE_LIMIT`, `OVERDUE_STATE_INVALID`, `AUTOMATION_NOT_CONFIGURED` (permanent); `REMINDER_RUN_INCOMPLETE`, `WORKFLOW_ERROR` (unknown).
 
+## Failure path
+
+How a request notification that cannot be delivered ends up as a visible failure. Two kinds of failure reach the admin view: an outbox event that Convex gave up on (exhausted), and a failure report that the error workflow sent after a failed n8n run. The admin view of both is the Convex query `admin:listDeliveryFailures`; no page in the app calls it yet.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant R as Convex request mutation
+    participant D as Convex dispatcher
+    participant N as n8n request notification
+    participant E as n8n error handler
+    participant H as Convex HTTP actions
+    participant A as Admin
+
+    R->>R: change the request and insert a pending outbox row, in one transaction
+    Note over D: the 60 s sweep schedules the dispatcher when a row is due
+    D->>N: signed POST /webhook/lendloop/v1/events (10 s timeout)
+    alt network error, timeout, 408, 425, 429, 500, 502, 503 or 504
+        D->>D: row back to pending, next try after 30 s, 2 min, 10 min, 30 min, each plus or minus 10 percent
+        Note over D: a valid Retry-After on 429 or 503 can lengthen the wait, up to 60 min. After the 5th attempt the row is exhausted.
+    else any other non-2xx answer, including a refusal by Verify request
+        D->>D: row exhausted at once
+    else 200 accepted
+        N-->>D: 200 accepted
+        D->>D: row sent
+        N->>N: record the mock notification
+        N->>H: signed POST /api/automation/v1/events/writeback (at most 3 tries)
+        alt write-back refused (4xx, or 409 after a failed mock delivery) or tries used up
+            N->>N: Fail if not written back ends the run with the code and the event id
+            N->>E: n8n starts the error workflow
+            E->>E: Sanitize failure keeps ids, a class and a stable code
+            E->>H: signed POST /api/automation/v1/failures (one try)
+            H->>H: verify the signature, store an automationFailures row
+        end
+    end
+    A->>H: admin query admin:listDeliveryFailures
+    H-->>A: exhausted events and workflow failure reports, newest first
+```
+
+- The retry rules are in `convex/domain/dispatch.ts` (`classifyStatus`, `BACKOFF_BASE_MS`, `DISPATCH.MAX_ATTEMPTS`) and the dispatcher is `dispatchPending` in `convex/automation.ts`. A row that waits because `N8N_WEBHOOK_URL` or the secret is not set goes back to `pending` without counting the attempt, and is not listed as a failure.
+- The error workflow link is `settings.errorWorkflow` (`LendLoopErrors01`); see [Linking the error workflow](#linking-the-error-workflow). The daily overdue workflow uses the same error workflow and the same failure endpoint.
+- If the failure report itself does not get through, **Stop if not reported** fails the error handler run, so the failure stays visible in n8n.
+- An exhausted event is recovered by hand: see `An event is exhausted in Convex` under [Setup order and recovery](#setup-order-and-recovery).
+
 ## Required n8n settings
 
 The Code nodes read the secret and the Convex address from n8n environment variables and sign with Node's `crypto`. Both need an explicit setting in n8n 2.
@@ -184,7 +228,7 @@ Do not select the handler as the error workflow of itself or of anything it star
 
 **Setup, from nothing.** There is no n8n credential to create. The setup is: (1) set the environment of the n8n process (see [Required n8n settings](#required-n8n-settings); values from your shell or secret store, names in `.env.example`); (2) start n8n and create the owner account right away (with `N8N_LISTEN_ADDRESS` and `N8N_HOST` set to `127.0.0.1`); (3) import the error handler, then the two others; (4) confirm the **Error workflow** setting of the two others is **LendLoop error handler**; (5) activate all three; (6) restart n8n if you activated from the CLI; (7) run `npm run validate:workflows` and, with the same `LENDLOOP_WEBHOOK_SECRET` and `LENDLOOP_CONVEX_SITE_URL` in the command's environment, `npm run test:integration:live`.
 
-**In the Docker Compose route** (verified on `14f359a`; see the README) the same commands run inside the container, with the exports mounted at `/workflows`. Wait for `http://127.0.0.1:5678/healthz/readiness` to return 200 first, because the first boot runs database migrations:
+**In the Docker Compose route** (verified on `14f359a`; see [Route B](../docs/setup.md#route-b-docker-compose-for-reviewers-verified-on-linux-docker)) the same commands run inside the container, with the exports mounted at `/workflows`. Wait for `http://127.0.0.1:5678/healthz/readiness` to return 200 first, because the first boot runs database migrations:
 
 ```bash
 docker compose exec n8n n8n import:workflow --input=/workflows/error-handler.json
