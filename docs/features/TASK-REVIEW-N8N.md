@@ -45,7 +45,7 @@ No server code changed: `admin:listDeliveryFailures` is used as it was (admin on
 - Read only. There is still no in-app replay of an exhausted event; recovery stays the operator step in the Convex dashboard ([Recovering an exhausted event](../automation-contract.md#recovering-an-exhausted-event)). Replay as an admin power needs an owner decision.
 - Events waiting because delivery is not configured (`DELIVERY_NOT_CONFIGURED`) stay pending and are not listed, as before.
 - Each list stops at 200 rows with no paging, like the other admin lists.
-- The section is not shown on the live site until the web image is rebuilt and redeployed. This branch's own commits change no Convex code: `admin:listDeliveryFailures` is already on `main`. The branch also carries the security and UX commits, whose `convex/requests.ts` change (`lastReminderAt`) needs a Convex push; no schema changes.
+- The section is not shown on the live site until the web image is rebuilt and redeployed. This branch's own commits change no Convex code: `admin:listDeliveryFailures` is already on `main`. The branch also carries the security and UX commits, whose `convex/requests.ts` change (`lastReminderAt`) and schema change (the additional index `by_request_outcome_date` on `overdueReminders`) need a Convex push before the web image is deployed; see the [redeploy notes](TASK-REVIEW-SECURITY-UX.md#redeploy-notes).
 
 ## Tests and evidence
 
