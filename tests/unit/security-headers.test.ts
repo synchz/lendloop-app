@@ -105,6 +105,12 @@ describe("contentSecurityPolicy", () => {
     );
   });
 
+  it("lets Clerk's sign-in checks connect to its protection hosts on any port, as they use 8443, 18443, 2082 and 992", () => {
+    expect(configured.get("connect-src")).toContain("https://*.protect.clerk.com:*");
+    expect(configured.get("script-src")).toContain("https://*.protect.clerk.com");
+    expect(configured.get("frame-src")).toContain("https://*.protect.clerk.com");
+  });
+
   it("allows Clerk images, the Turnstile frame and blob workers", () => {
     expect(configured.get("img-src")).toContain("https://img.clerk.com");
     expect(configured.get("frame-src")).toContain("https://challenges.cloudflare.com");

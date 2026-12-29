@@ -65,6 +65,7 @@ The exact counts, outlines and Tab orders are in each file. Lists on the signed-
 - The signed-out pages have a `main` landmark but no banner or navigation. They are single-purpose pages with one link out, so this is expected and axe reports no `region` violation.
 - Every tree ends with an empty `alert` outside the landmarks: the route announcer Next.js adds for client-side navigation. It is expected.
 - In a first signed-in run, the request form failed "first Tab reaches the skip link" because the test opened it by clicking a link, and the browser's Tab starting point stayed where the link had been, so the first Tab reached the start date. This is browser behaviour after a client-side navigation, not a page defect; the pass now loads the form fresh. The same run showed that a date input keeps focus across its day, month and year parts; the Tab walk now counts it once.
+- The pass checks app pages only, after sign-in, so it did not see the sign-in form itself. A later probe of that form found that the first policy blocked Clerk's sign-in checks on ports other than 443 (a CSP message for each port, sign-in itself unaffected). The policy now allows any port on Clerk's protection host in `connect-src`, and a Clerk journey fails on any CSP message from the sign-in form to the dashboard.
 - Changes made in the same task that affect accessibility: Decline and Mark returned now open a named confirmation group that receives focus and gives focus back on Cancel; a load error now offers a Try again button after its alert.
 
 ## Limits
