@@ -70,6 +70,7 @@ sequenceDiagram
     participant N as n8n request notification
     participant E as n8n error handler
     participant H as Convex HTTP actions
+    participant Q as Convex query admin:listDeliveryFailures
     participant A as Admin page (Delivery failures)
 
     R->>R: change the request and insert a pending outbox row, in one transaction
@@ -93,8 +94,8 @@ sequenceDiagram
             H->>H: verify the signature, store an automationFailures row
         end
     end
-    A->>H: open /admin, which reads admin:listDeliveryFailures
-    H-->>A: Delivery failures section: exhausted events and workflow failure reports, newest first
+    A->>Q: open /admin, which subscribes to the admin-only query
+    Q-->>A: Delivery failures section: exhausted events and workflow failure reports, newest first
 ```
 
 - The retry rules are in `convex/domain/dispatch.ts` (`classifyStatus`, `BACKOFF_BASE_MS`, `DISPATCH.MAX_ATTEMPTS`) and the dispatcher is `dispatchPending` in `convex/automation.ts`. A row that waits because `N8N_WEBHOOK_URL` or the secret is not set goes back to `pending` without counting the attempt, and is not listed as a failure.
