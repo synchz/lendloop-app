@@ -80,7 +80,7 @@ Searched: every export in `app/`, `components/`, `features/`, `lib/`, `convex/`,
 - The Mermaid diagram was checked by reading it against the code, not by rendering it here. GitHub renders Mermaid blocks.
 - Older feature notes (for example TASK-DOCS and TASK-SETUP) still name README sections as they were when those tasks ran. They are records of those tasks and were not rewritten; the table above shows where each section is now.
 - The live demo link was not opened from the environment where this change was made.
-- No page shows delivery failures yet. A later change adds an admin "Delivery failures" section; the diagram and the known limit will need updating then.
+- When this note was written, no page showed delivery failures. The admin page now has a Delivery failures section, and the diagram and the known limit name it (see [TASK-REVIEW-N8N](TASK-REVIEW-N8N.md)).
 
 ## Tests and evidence
 
