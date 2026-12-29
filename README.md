@@ -1,5 +1,9 @@
 # LendLoop
 
+[![LendLoop demo video: browse, borrow request, approval, return and admin](docs/demo/lendloop-demo-preview.png)](docs/demo/lendloop-demo.mp4)
+
+**[Watch the two-minute demo video](docs/demo/lendloop-demo.mp4)**, which walks through the public page, browsing, a borrow request between two neighbours, approval and return, and the admin panel.
+
 Neighbourhood tool-lending board. Neighbours list tools they are willing to lend, ask to borrow from each other for a date range, and the owner approves or declines. When a request changes state, and when an approved loan is past its end date, a self-hosted n8n sends a notification or a daily reminder. In this take-home the "delivery" is a mock record; nothing is sent to a person.
 
 What a visitor and a signed-in neighbour can do:
