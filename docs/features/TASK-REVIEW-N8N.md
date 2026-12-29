@@ -1,0 +1,69 @@
+# TASK-REVIEW-N8N: Delivery failures on the admin page
+
+## Requirement
+
+PRC-62, n8n failure visibility (point 4 of the review). The admin query `admin:listDeliveryFailures` returns the notification events Convex gave up on (exhausted) and the failure reports of the n8n error workflow, but no page called it, so a failed delivery was visible only to someone who ran the query by hand. Add an admin-only Delivery failures section to the admin page with both lists, consistent with the other admin sections, and make the failure path diagram end there.
+
+## Use cases
+
+- An admin opens `/admin` and sees which notification events were not delivered, how many attempts were made and with which failure code.
+- An admin matches a failed n8n run to its event by the event id and correlation ids, and to the n8n execution by its id.
+- An admin sees "No delivery failures." when nothing failed.
+- An operator recovering an exhausted event takes its event id from the page, then follows the recovery steps in the automation contract.
+- A reviewer reading the failure path diagram sees where a failure ends up for a person.
+
+## Acceptance criteria
+
+| ID | Wording | What was done | State |
+| --- | --- | --- | --- |
+| RN-AC1 | An admin-only Delivery failures section on the admin page shows both lists: event type, attempts, failure code and class, times in UTC, correlation ids. | `features/admin/delivery-failures-view.tsx` and `features/admin/delivery-failures.tsx`, placed after Trusted lenders. Exhausted events: type, attempts, code and class, created and exhausted times, event id, correlation ids. Failure reports: event type, code and class, event status, received time, event id, workflow, execution and correlation ids. Times are UTC to the second. | Met |
+| RN-AC2 | Loading, empty ("No delivery failures.") and error states, consistent with the other admin sections. | `aria-busy` and a `role="status"` loading line; "No delivery failures." in a status when both lists are empty, and a plain line per list when only one is; a `role="alert"` with Try again on error. Counts use singular and plural forms; the 200 row note is shown when a list was cut short. | Met |
+| RN-AC3 | Admin only. | The section is mounted only in the ready admin view, after `admin:isAdmin` answered true, so its query is never sent for anyone else; Convex checks the admin role on the query itself (unchanged, tested in `tests/admin` and `tests/dispatch`). An ordinary user at `/admin` still sees no h2 and no list (Clerk journey). | Met |
+| RN-AC4 | Tests: Convex tests exist for the query; view tests added. | `tests/unit/delivery-failures-view.test.ts` (16 tests), the reference test in `tests/unit/admin-pages.test.ts`, and a check in the Clerk admin journey. | Met |
+| RN-AC5 | The Mermaid sequence diagram in `n8n/README.md` ends at the admin Delivery failures section; linked from the README. | The last participant is "Admin page (Delivery failures)" and the last two steps open `/admin`, which reads the query. The README already links the failure path. | Met |
+| RN-AC6 | The README known limit and the failure path text describe the new section. | README "Known limits", the intro of "Failure path" in `n8n/README.md`, `docs/architecture.md`, `docs/automation-contract.md` (where failures are visible, and step 1 of the recovery) and the admin row of the field table in the security note. | Met |
+| RN-AC7 | This note, a changelog line and the feature index entry. | This file, `CHANGELOG.md` under Unreleased, `docs/features/README.md`. | Met |
+
+## What was implemented
+
+### The section
+
+`DeliveryFailuresView` is presentation only. It renders a `section` named by its h2 "Delivery failures", with an h3 "Exhausted events" and an h3 "Workflow failure reports", each with its own list named by its heading. Rows are read by field name, so a payload, recipient or lease can never be rendered (the query does not return them either). Document ids are used only as React keys. A missing value is written in words: "no code", "none", "Unknown event", "not in the outbox". An unexpected failure class reads "unknown".
+
+`DeliveryFailuresSection` holds the query (`listDeliveryFailuresRef` in `features/admin/references.ts`) inside its own error boundary. If this one query fails, the section shows its alert and the listings, loans and lenders stay usable. `AdminView` takes the section as a `deliveryFailures` slot and renders it only in the ready state; `admin-page.tsx` passes it only then.
+
+No server code changed: `admin:listDeliveryFailures` is used as it was (admin only, read only, at most 200 rows per list, newest first).
+
+### Documentation
+
+- `n8n/README.md`: the failure path intro and the last two steps of the diagram name the admin page's Delivery failures section.
+- `README.md` "Known limits": the line that said no page shows the failures now says where they are shown, and that recovery is still a manual step.
+- `docs/architecture.md`, `docs/automation-contract.md`, `docs/security-and-data-minimization.md`: the same, where they named only the query.
+
+## Out of scope and known limits
+
+- Read only. There is still no in-app replay of an exhausted event; recovery stays the operator step in the Convex dashboard ([Recovering an exhausted event](../automation-contract.md#recovering-an-exhausted-event)). Replay as an admin power needs an owner decision.
+- Events waiting because delivery is not configured (`DELIVERY_NOT_CONFIGURED`) stay pending and are not listed, as before.
+- Each list stops at 200 rows with no paging, like the other admin lists.
+- The section is not shown on the live site until the web image is rebuilt and redeployed. The Convex query is already deployed, so no Convex push is needed for this branch on its own.
+
+## Tests and evidence
+
+Commit `ef3a0e1` (base `7860159`, on `polish/security-ux`).
+
+| Check | Result |
+| --- | --- |
+| `npm run lint` | exit 0 |
+| `npm run typecheck` | exit 0 |
+| `npx vitest run` | exit 0, 5,920 tests in 135 files |
+| `npm run build` | exit 0 |
+| `npm run test:e2e` | TEST_E2E |
+| `npm run test:a11y` | TEST_A11Y |
+| `npm run test:e2e:clerk` | TEST_CLERK |
+
+Local run with real rows: the local Convex deployment was given a random signing secret and an `N8N_WEBHOOK_URL` on a loopback stub that answers every POST with `501`, which the dispatcher treats as final. The notification events of the journeys were exhausted after one attempt with `HTTP_501`. The tree pass of `/admin` as the admin on this commit is in [`docs/evidence/a11y-pass/signed-in-admin-delivery-failures.txt`](../evidence/a11y-pass/signed-in-admin-delivery-failures.txt). No failure report was posted in this run, so the report list showed its own empty line; the report rows are covered by the view tests.
+
+## Follow-ups
+
+- Owner decision on an admin replay of exhausted events, then a button in this section.
+- Paging for the admin lists.
