@@ -145,7 +145,12 @@ export default defineSchema({
     reservedUntil: v.optional(v.number()),
     providerRef: v.optional(v.string()),
     errorCode: v.optional(v.string()),
-  }).index("by_request_date", ["requestId", "reminderDateUtc"]),
+  })
+    .index("by_request_date", ["requestId", "reminderDateUtc"])
+    // The latest sent reminder of a loan is read through this index: requestId and
+    // outcome are equality bounds and reminderDateUtc gives the order, so the lookup
+    // reads one row whatever the loan's unsuccessful rows are.
+    .index("by_request_outcome_date", ["requestId", "outcome", "reminderDateUtc"]),
 
   // The receipt of an overdue query, one row per event id (Convex has no unique
   // constraint: the internal function reads by_eventId and inserts in one

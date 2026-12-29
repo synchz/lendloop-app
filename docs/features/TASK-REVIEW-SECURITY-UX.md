@@ -63,7 +63,7 @@ Review follow-up: the group is described by its question (`aria-describedby` on 
 
 ### Latest overdue reminder
 
-`requests:listMine` and `requests:listIncoming` return `lastReminderAt` on every row: for an overdue loan, the `receivedAt` of its `overdueReminders` row with outcome `sent` and the newest reminder date (`reminderDateUtc`), else `null`. The query walks the loan's `by_request_date` range with the newest reminder date first, filters on `sent` and takes the first match, so a sent reminder behind any number of newer unsuccessful rows is still found; it reads at most the loan's own reminder rows, one per UTC day. Rows that are not overdue read no reminders. `failed`, `skipped` and `reserved` rows never count. No reminder key, date, outcome, provider reference or error code is returned. The view shows the time as "… ago" from the browser clock (`useNow`, refreshed every minute), with the UTC date and time alongside in a `<time>` element. The row type marks the field optional, so a web build ahead of the Convex functions shows nothing rather than failing.
+`requests:listMine` and `requests:listIncoming` return `lastReminderAt` on every row: for an overdue loan, the `receivedAt` of its `overdueReminders` row with outcome `sent` and the newest reminder date (`reminderDateUtc`), else `null`. The query reads through the index `by_request_outcome_date` (`requestId`, `outcome`, `reminderDateUtc`) with `requestId` and `outcome = "sent"` as equality bounds, with the newest reminder date first, and takes the first row. Both conditions are index bounds, so the lookup reads one row whatever the number of newer unsuccessful rows, and none for a loan with no sent reminder. "Latest" still means the newest reminder date, not the newest write-back time. Rows that are not overdue read no reminders. `failed`, `skipped` and `reserved` rows never count. No reminder key, date, outcome, provider reference or error code is returned. The view shows the time as "… ago" from the browser clock (`useNow`, refreshed every minute), with the UTC date and time alongside in a `<time>` element. The row type marks the field optional, so a web build ahead of the Convex functions shows nothing rather than failing.
 
 ### Admin counts
 
@@ -98,7 +98,6 @@ See [accessibility pass](../accessibility-pass.md). The checks found no failure 
 - No rate limit in the app; see the security note.
 - The listing removal confirmation (owner and admin) still does not move focus; only the two new confirmations do.
 - "… ago" uses the browser clock and is refreshed once a minute; the UTC time next to it is exact.
-- `lastReminderAt` reads the loan's reminder rows newest first until it reaches a sent one. A loan with many unsuccessful reminder days and no sent reminder reads all of them, one row per day it has been on the overdue list. "Latest" means the newest reminder date, not the newest write-back time.
 - The tree pass checks names from labels and attributes, not the full accessible name algorithm, and stops its Tab walk at the first repeated name. A manual screen reader pass is still not done.
 
 ## Tests and evidence
@@ -142,6 +141,11 @@ What the live check after deploy must confirm, on `https://lendloop.187.127.210.
 3. In a browser with the console open: the public list loads, sign-in shows Clerk's form (and its Turnstile check if Clerk shows one), the dashboard loads its data over the Convex WebSocket, and the console shows no "Content Security Policy" message.
 4. A page of the site cannot be framed by another origin.
 
+## Redeploy notes
+
+- Deploy the Convex schema and functions before the web image. The schema adds the index `by_request_outcome_date` on `overdueReminders` (an additional index, no data change), and `requests:listMine` and `requests:listIncoming` read through it. `npx convex deploy` pushes the schema and the functions together and fills the index before the new functions are registered, so a large `overdueReminders` table makes that push slower.
+- Then rebuild and redeploy the web image with the live `NEXT_PUBLIC_*` values, and run the live check above.
+
 ## Follow-ups
 
 - Replace `'unsafe-inline'` in `script-src` with a per-request nonce, and send `Strict-Transport-Security` at the TLS proxy.
@@ -152,6 +156,6 @@ What the live check after deploy must confirm, on `https://lendloop.187.127.210.
 
 ## Review follow-ups
 
-- `lastReminderAt` read at most 31 reminder rows, so a sent reminder behind 31 newer unsuccessful rows was missed. It now filters on `sent` inside the `by_request_date` range, with the newest reminder date first, and takes the first match, with no schema change. A regression test puts 40 newer failed, skipped and reserved rows after one sent reminder and checks both views. Another test checks that the newest reminder date wins over a later write-back time.
+- `lastReminderAt` read at most 31 reminder rows, so a sent reminder behind 31 newer unsuccessful rows was missed. It then filtered on `sent` inside the `by_request_date` range and took the first match, which could still read every reminder row of a loan with no sent reminder. It now reads through the new index `by_request_outcome_date` (`requestId`, `outcome`, `reminderDateUtc`), with `requestId` and `outcome` as equality bounds and the newest reminder date first, and takes the first row. This is a schema change, an additional index only: no field, table or stored row changes, and `by_request_date` stays for the write-back and the overdue selection. `tests/domain/schema.test.ts` checks that the index exists with these fields. A regression test puts 40 newer failed, skipped and reserved rows after one sent reminder and checks both views. Another test checks that the newest reminder date wins over a later write-back time.
 - The Decline and Mark returned confirmations are described by their question, and focus moves to the updated request card after a change that went through. Covered by view tests and by the Clerk two-user journey.
 - The [accessibility pass](../accessibility-pass.md) now says that the tree pass is supplementary, that its focus walk covers only the first 12 Tab presses and can stop on a repeated name, and that it is no substitute for exhaustive keyboard or screen reader validation.

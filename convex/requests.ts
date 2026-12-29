@@ -157,18 +157,16 @@ function newestFirst(a: RequestDoc, b: RequestDoc): number {
 }
 
 // When the latest reminder recorded as sent was written back, or null. "Latest" is
-// the newest reminder date (reminderDateUtc), the order of the by_request_date index,
-// not the newest receivedAt. Only "sent" counts: a failed, skipped or still reserved
-// row is not a reminder. The filter runs before first(), so a sent reminder behind
-// any number of newer unsuccessful rows is still found. The scan stays inside this
-// loan's index range, which holds at most one row per UTC reminder day, and stops at
-// the first sent row.
+// the newest reminder date (reminderDateUtc), not the newest receivedAt. Only "sent"
+// counts: a failed, skipped or still reserved row is not a reminder. The lookup goes
+// through the by_request_outcome_date index with requestId and outcome as equality
+// bounds, so it is ordered by reminderDateUtc inside this loan's sent rows and reads
+// one row, however many newer unsuccessful rows the loan has.
 async function lastReminderSentAt(ctx: ReadCtx, requestId: RequestDoc["_id"]): Promise<number | null> {
   const sent = await ctx.db
     .query("overdueReminders")
-    .withIndex("by_request_date", (q) => q.eq("requestId", requestId))
+    .withIndex("by_request_outcome_date", (q) => q.eq("requestId", requestId).eq("outcome", "sent"))
     .order("desc")
-    .filter((q) => q.eq(q.field("outcome"), "sent"))
     .first();
   return sent === null ? null : sent.receivedAt;
 }
