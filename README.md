@@ -84,6 +84,12 @@ Then read the [threat model](docs/security-and-data-minimization.md#threat-model
 
 ### Why there are so many tests
 
+Start with what the tests cover, not with the count:
+
+- **Business scenarios.** `tests/requests`, `tests/loans` and `tests/tools` run the real Convex queries and mutations in memory (`convex-test`): listing a tool, requesting it, approving, declining, marking returned, overlapping dates, the pending-request limit, expired requests and overdue reminders.
+- **Authorization boundaries.** The same suites and `tests/admin` call functions as the wrong user: a caller who is not a party to a request gets `REQUEST_NOT_FOUND`, only the owner decides, and only an allowlisted admin reaches the admin functions.
+- **Integration.** `tests/automation`, `tests/dispatch` and `tests/integration` cover the signed contract between Convex and n8n, including the JavaScript of the n8n Code nodes and shared golden vectors. The Playwright suites drive a browser; the Clerk journeys take two users from listing to return against a local Convex deployment.
+
 `npx vitest run` on `aaafc2f` runs 5,823 tests in 131 files, all passing. That is a lot for an app of this size. The reason is that most tests are table-driven boundary and edge cases. Few of them are separate feature scenarios.
 
 - `tests/` holds 416 `it.each` tables, 8 `describe.each` blocks and 2,454 plain `it(` or `test(` calls. 74 of the plain calls are in the Playwright suites (`tests/e2e`, `tests/accessibility`), which are outside the Vitest run. The other 2,380 plain calls and the 416 tables give 5,823 tests: each table row is its own test.

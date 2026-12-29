@@ -219,6 +219,34 @@ describe("REQ-040-AC2: structure and architecture are documented", () => {
     expect(architecture).toMatch(/added by later tasks/);
   });
 
+  // GitHub heading anchors: lower case, punctuation other than hyphens and
+  // underscores removed, spaces to hyphens; a repeated heading gets -1, -2 and so on.
+  function headingAnchors(markdown: string): Set<string> {
+    const anchors = new Set<string>();
+    const seen = new Map<string, number>();
+    let inFence = false;
+    for (const line of markdown.split("\n")) {
+      if (/^\s*(```|~~~)/.test(line)) {
+        inFence = !inFence;
+        continue;
+      }
+      const heading = inFence ? null : /^#{1,6}\s+(.*?)\s*#*\s*$/.exec(line);
+      if (heading === null) continue;
+      const text = heading[1]
+        .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+        .replace(/`/g, "")
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}\s_-]/gu, "")
+        .trim()
+        .replace(/\s/g, "-");
+      const count = seen.get(text) ?? 0;
+      seen.set(text, count + 1);
+      anchors.add(count === 0 ? text : `${text}-${count}`);
+    }
+    for (const m of markdown.matchAll(/<a\s+(?:id|name)="([^"]+)"/g)) anchors.add(m[1]);
+    return anchors;
+  }
+
   it("has relative links that resolve in README, docs and changelog", () => {
     const docs = TRACKED_FILES.filter(
       (f) => f.endsWith(".md") && (f === "README.md" || f === "CHANGELOG.md" || f.startsWith("docs/")),
@@ -232,6 +260,25 @@ describe("REQ-040-AC2: structure and architecture are documented", () => {
         expect(existsSync(target), `${doc} -> ${link}`).toBe(true);
       }
     }
+  });
+
+  it("has relative links whose anchors match a heading in the target file", () => {
+    const docs = TRACKED_FILES.filter((f) => f.endsWith(".md"));
+    let checked = 0;
+    for (const doc of docs) {
+      const links = [...read(doc).matchAll(/\[[^\]]*\]\(([^)\s]+)\)/g)].map((m) => m[1]);
+      for (const link of links) {
+        if (/^(https?:|mailto:)/.test(link) || !link.includes("#")) continue;
+        const [file, anchor] = link.split("#");
+        if (anchor === "") continue;
+        const target = file === "" ? resolve(root, doc) : resolve(root, dirname(doc), file);
+        if (!existsSync(target) || !target.endsWith(".md")) continue;
+        checked += 1;
+        const anchors = headingAnchors(readFileSync(target, "utf8"));
+        expect(anchors.has(decodeURIComponent(anchor).toLowerCase()), `${doc} -> ${link}`).toBe(true);
+      }
+    }
+    expect(checked).toBeGreaterThan(20);
   });
 
   it("links the README to the architecture, feature index and changelog", () => {

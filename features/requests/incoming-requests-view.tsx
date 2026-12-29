@@ -5,6 +5,7 @@ import { ConfirmGroup } from "@/components/confirm-group";
 import { RetryButton } from "@/components/retry-button";
 import { ReturnAction } from "@/features/loans/return-action";
 
+import { RequestCard } from "./request-card";
 import { RequestSummary } from "./request-summary";
 import type { PendingConfirm } from "./use-action-runner";
 
@@ -133,40 +134,46 @@ function Ready({
         {requests.map((request) => {
           const label = `${request.toolName} from ${request.startDate} to ${request.endDate}`;
           return (
-            <li key={request.id} className="request-card">
-              <RequestSummary
-                toolName={request.toolName}
-                category={request.category}
-                startDate={request.startDate}
-                endDate={request.endDate}
-                status={request.status}
-                overdue={request.overdue}
-                lastReminderAt={request.lastReminderAt}
-                now={now}
-                borrowerRef={request.borrowerRef}
-              />
-              {request.status === "pending" ? (
-                <DecisionActions
-                  request={request}
-                  label={label}
-                  busy={busy}
-                  confirming={confirm?.id === request.id && confirm.action === "decline"}
-                  actions={actions}
-                />
-              ) : null}
-              {request.status === "approved" ? (
-                <ReturnAction
-                  toolName={request.toolName}
-                  startDate={request.startDate}
-                  endDate={request.endDate}
-                  busy={busy}
-                  confirming={confirm?.id === request.id && confirm.action === "return"}
-                  onAsk={() => actions.askConfirm(request.id, "return")}
-                  onConfirm={() => void actions.markReturned(request.id)}
-                  onCancel={actions.cancelConfirm}
-                />
-              ) : null}
-            </li>
+            <RequestCard key={request.id}>
+              {(cardId) => (
+                <>
+                  <RequestSummary
+                    toolName={request.toolName}
+                    category={request.category}
+                    startDate={request.startDate}
+                    endDate={request.endDate}
+                    status={request.status}
+                    overdue={request.overdue}
+                    lastReminderAt={request.lastReminderAt}
+                    now={now}
+                    borrowerRef={request.borrowerRef}
+                  />
+                  {request.status === "pending" ? (
+                    <DecisionActions
+                      request={request}
+                      label={label}
+                      busy={busy}
+                      confirming={confirm?.id === request.id && confirm.action === "decline"}
+                      actions={actions}
+                      cardId={cardId}
+                    />
+                  ) : null}
+                  {request.status === "approved" ? (
+                    <ReturnAction
+                      toolName={request.toolName}
+                      startDate={request.startDate}
+                      endDate={request.endDate}
+                      busy={busy}
+                      confirming={confirm?.id === request.id && confirm.action === "return"}
+                      onAsk={() => actions.askConfirm(request.id, "return")}
+                      onConfirm={() => void actions.markReturned(request.id)}
+                      onCancel={actions.cancelConfirm}
+                      cardId={cardId}
+                    />
+                  ) : null}
+                </>
+              )}
+            </RequestCard>
           );
         })}
       </ul>
@@ -185,12 +192,15 @@ function DecisionActions({
   busy,
   confirming,
   actions,
+  cardId,
 }: {
   request: IncomingRequestRow;
   label: string;
   busy: boolean;
   confirming: boolean;
   actions: IncomingRequestsActions;
+  /** Id of the request card, for focus once the request is declined. */
+  cardId: string;
 }) {
   const declineId = useId();
   if (confirming) {
@@ -203,6 +213,7 @@ function DecisionActions({
         onConfirm={() => void actions.decline(request.id)}
         onCancel={actions.cancelConfirm}
         returnFocusId={declineId}
+        fallbackFocusId={cardId}
       >
         Decline the request for &ldquo;{request.toolName}&rdquo; from {request.startDate} to {request.endDate}? This
         is final: a declined request can&apos;t be approved later.

@@ -87,9 +87,10 @@ test.describe("two users: request, approve, decline and return", () => {
         await expect(confirmDecline).toBeFocused();
         await confirmDecline.getByRole("button", { name: "Confirm decline" }).click();
         await expect(statusWith(page, "Request declined.")).toBeVisible();
-        await expect(requestRow(page, "Incoming requests", tool, second.start, second.end)).toContainText(
-          "Status: Declined",
-        );
+        const declinedRow = requestRow(page, "Incoming requests", tool, second.start, second.end);
+        await expect(declinedRow).toContainText("Status: Declined");
+        // The Decline button is gone with the change, so focus moves to the updated card.
+        await expect(declinedRow).toBeFocused();
         await expect(page.getByRole("button", { name: declineName(second), exact: true })).toHaveCount(0);
       });
 
@@ -113,6 +114,7 @@ test.describe("two users: request, approve, decline and return", () => {
         await confirmReturn.getByRole("button", { name: "Confirm return" }).click();
         await expect(statusWith(page, "Marked as returned.")).toBeVisible();
         await expect(approved).toContainText("Status: Returned");
+        await expect(approved).toBeFocused();
         await expect(page.getByRole("button", { name: returnName, exact: true })).toHaveCount(0);
       });
 

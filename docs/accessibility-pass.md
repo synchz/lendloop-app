@@ -67,9 +67,11 @@ The exact counts, outlines and Tab orders are in each file. Lists on the signed-
 - In a first signed-in run, the request form failed "first Tab reaches the skip link" because the test opened it by clicking a link, and the browser's Tab starting point stayed where the link had been, so the first Tab reached the start date. This is browser behaviour after a client-side navigation, not a page defect; the pass now loads the form fresh. The same run showed that a date input keeps focus across its day, month and year parts; the Tab walk now counts it once.
 - The pass checks app pages only, after sign-in, so it did not see the sign-in form itself. A later probe of that form found that the first policy blocked Clerk's sign-in checks on ports other than 443 (a CSP message for each port, sign-in itself unaffected). The policy now allows any port on Clerk's protection host in `connect-src`, and a Clerk journey fails on any CSP message from the sign-in form to the dashboard.
 - Changes made in the same task that affect accessibility: Decline and Mark returned now open a named confirmation group that receives focus and gives focus back on Cancel; a load error now offers a Try again button after its alert.
+- Changed after this pass, in a review follow-up: the confirmation group is now described by its question (`aria-describedby`), and after a Decline or Mark returned that went through, focus moves to the updated request card instead of being lost with the button. The Clerk two-user journey checks both focus moves.
 
 ## Limits
 
 - Names are checked from labels and attributes, not with the full accessible name computation; axe covers the rest.
 - The Tab walk stops at the first repeated name (for example the second "Browse tools" link on the dashboard), so it covers the top of each page.
 - No manual screen reader pass was made.
+- The tree pass is supplementary to the axe scans and the keyboard journeys. Its focus walk covers only the first 12 Tab presses and can stop early on a repeated name, so it is no substitute for exhaustive keyboard or screen reader validation.

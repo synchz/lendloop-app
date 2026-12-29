@@ -59,9 +59,11 @@ Checked in the code and the tests, then documented: the 300 second window (`STAL
 
 `components/confirm-group.tsx` renders the existing `.confirm-group` style as a named `role="group"` with `tabIndex={-1}`, focuses itself when it opens, and on close gives focus back to the button that opened it if focus would otherwise be lost. The Decline and Mark returned buttons get their element id from `useId`, so no request id reaches the page. The view state is a `PendingConfirm` (`{ id, action: "decline" | "return" }`) held by `useActionRunner`, cleared after any action. The existing listing removal confirmation is unchanged.
 
+Review follow-up: the group is described by its question (`aria-describedby` on the paragraph, id from `useId`). Each request card (`features/requests/request-card.tsx`) has an id from `useId` and `tabIndex={-1}`, and is passed to the confirmation as a fallback. After a Decline or Mark returned that went through, the button that opened the step is gone, so focus moves to the card, where the new status is read. A Convex mutation resolves only after the queries show its result, so the step closes after the row has changed. On Cancel or a refusal, focus still goes back to the button.
+
 ### Latest overdue reminder
 
-`requests:listMine` and `requests:listIncoming` return `lastReminderAt` on every row: for an overdue loan, the `receivedAt` of its newest `overdueReminders` row with outcome `sent` (newest reminder date first, at most 31 rows read per loan), else `null`. Rows that are not overdue read no reminders. `failed`, `skipped` and `reserved` rows never count. No reminder key, date, outcome, provider reference or error code is returned. The view shows the time as "… ago" from the browser clock (`useNow`, refreshed every minute), with the UTC date and time alongside in a `<time>` element. The row type marks the field optional, so a web build ahead of the Convex functions shows nothing rather than failing.
+`requests:listMine` and `requests:listIncoming` return `lastReminderAt` on every row: for an overdue loan, the `receivedAt` of its `overdueReminders` row with outcome `sent` and the newest reminder date (`reminderDateUtc`), else `null`. The query walks the loan's `by_request_date` range with the newest reminder date first, filters on `sent` and takes the first match, so a sent reminder behind any number of newer unsuccessful rows is still found; it reads at most the loan's own reminder rows, one per UTC day. Rows that are not overdue read no reminders. `failed`, `skipped` and `reserved` rows never count. No reminder key, date, outcome, provider reference or error code is returned. The view shows the time as "… ago" from the browser clock (`useNow`, refreshed every minute), with the UTC date and time alongside in a `<time>` element. The row type marks the field optional, so a web build ahead of the Convex functions shows nothing rather than failing.
 
 ### Admin counts
 
@@ -96,7 +98,7 @@ See [accessibility pass](../accessibility-pass.md). The checks found no failure 
 - No rate limit in the app; see the security note.
 - The listing removal confirmation (owner and admin) still does not move focus; only the two new confirmations do.
 - "… ago" uses the browser clock and is refreshed once a minute; the UTC time next to it is exact.
-- `lastReminderAt` reads at most 31 reminder rows per overdue loan; a loan whose last sent reminder is older than its last 31 reminder days shows none.
+- `lastReminderAt` reads the loan's reminder rows newest first until it reaches a sent one. A loan with many unsuccessful reminder days and no sent reminder reads all of them, one row per day it has been on the overdue list. "Latest" means the newest reminder date, not the newest write-back time.
 - The tree pass checks names from labels and attributes, not the full accessible name algorithm, and stops its Tab walk at the first repeated name. A manual screen reader pass is still not done.
 
 ## Tests and evidence
@@ -146,3 +148,10 @@ What the live check after deploy must confirm, on `https://lendloop.187.127.210.
 - Rate limiting at the proxy in front of the signed endpoints, and for sign-in and mutations.
 - Move focus into the listing removal confirmations too, with the same component.
 - A manual screen reader pass.
+- A fresh sign-in and sign-out smoke test on the deployed release. Two earlier Clerk runs each had one sign-in that did not reach `/dashboard`, and the retry passed. The cause is not known.
+
+## Review follow-ups
+
+- `lastReminderAt` read at most 31 reminder rows, so a sent reminder behind 31 newer unsuccessful rows was missed. It now filters on `sent` inside the `by_request_date` range, with the newest reminder date first, and takes the first match, with no schema change. A regression test puts 40 newer failed, skipped and reserved rows after one sent reminder and checks both views. Another test checks that the newest reminder date wins over a later write-back time.
+- The Decline and Mark returned confirmations are described by their question, and focus moves to the updated request card after a change that went through. Covered by view tests and by the Clerk two-user journey.
+- The [accessibility pass](../accessibility-pass.md) now says that the tree pass is supplementary, that its focus walk covers only the first 12 Tab presses and can stop on a repeated name, and that it is no substitute for exhaustive keyboard or screen reader validation.
