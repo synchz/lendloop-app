@@ -25,6 +25,21 @@ async function passOn(page: Page, path: string, heading: string, label: string, 
   for (const check of result.checks) expect(check.ok, `${path}: ${check.name}: ${check.detail}`).toBe(true);
 }
 
+test.describe("the Content Security Policy during the real sign-in", () => {
+  test("Clerk's sign-in form, its checks and the redirect to the dashboard report no CSP violation", async ({ page }) => {
+    requireUsers("user");
+    // Collected in the test process, so the list survives the navigations of the sign-in.
+    // A CSP message names the blocked address and directive only, never a typed value.
+    const messages: string[] = [];
+    page.on("console", (message) => {
+      if (/Content Security Policy/i.test(message.text())) messages.push(message.text());
+    });
+    await signInAs(page, "user");
+    await waitForLoaded(page);
+    expect(messages).toEqual([]);
+  });
+});
+
 test.describe("accessibility tree pass on the signed-in pages", () => {
   test("an ordinary user's pages", async ({ page }) => {
     requireUsers("user");

@@ -35,6 +35,10 @@ const PUBLISHABLE_KEY_PATTERN = /^pk_(?:test|live)_([A-Za-z0-9+/=_-]+)$/;
 const CLERK_IMAGES = "https://img.clerk.com";
 const CLERK_TELEMETRY = ["https://clerk-telemetry.com", "https://*.clerk-telemetry.com"];
 const CLERK_PROTECTION = "https://*.protect.clerk.com";
+// Clerk's sign-in checks fetch these hosts on several ports (8443, 18443, 2082 and 992
+// were seen besides 443). A source without a port allows only 443, so connect-src
+// allows any port; script-src and frame-src load from 443 only.
+const CLERK_PROTECTION_CONNECT = "https://*.protect.clerk.com:*";
 const CLOUDFLARE_CHALLENGES = "https://challenges.cloudflare.com";
 
 function decodeBase64(text: string): string | null {
@@ -103,7 +107,7 @@ export function contentSecurityPolicy(env: SecurityHeaderEnv): string {
         "'self'",
         ...clerkHosts,
         ...CLERK_TELEMETRY,
-        CLERK_PROTECTION,
+        CLERK_PROTECTION_CONNECT,
         ...convexOrigins(env.NEXT_PUBLIC_CONVEX_URL),
       ],
     ],
