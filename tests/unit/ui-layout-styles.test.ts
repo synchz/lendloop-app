@@ -96,7 +96,10 @@ describe("the header at narrow widths", () => {
 
   it("names the brand link with its visible product name", () => {
     const html = renderToStaticMarkup(createElement(AppShell, null, "content"));
-    const brand = html.match(/<a href="\/dashboard" class="topbar-brand">([\s\S]*?)<\/a>/);
+    // next/link writes the class before the href, so either attribute order is accepted.
+    const brand = html.match(
+      /<a (?:href="\/dashboard" class="topbar-brand"|class="topbar-brand" href="\/dashboard")>([\s\S]*?)<\/a>/,
+    );
     expect(brand, "the brand link").not.toBeNull();
     expect(brand?.[1]).toContain(`<span>${PRODUCT_NAME}</span>`);
     expect(brand?.[1]).toMatch(/<svg aria-hidden="true"/);

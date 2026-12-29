@@ -1,9 +1,9 @@
 "use client";
 
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import { useState } from "react";
 
-import { AuthedConvex, ErrorBoundary, useSessionGate } from "@/features/tools/connection";
+import { ErrorBoundary, useCachedQuery, useHasSharedSession, useSessionGate } from "@/features/tools/connection";
 import { errorCodeOf } from "@/features/tools/messages";
 import { resolveConvexUrl } from "@/lib/convex-config";
 
@@ -48,25 +48,24 @@ function UnavailableView({ kind }: { kind: "unavailable" | "error" }) {
  * page still renders, with a clear notice.
  */
 export function AdminConsole() {
+  const shared = useHasSharedSession();
   const url = resolveConvexUrl(process.env.NEXT_PUBLIC_CONVEX_URL);
-  if (url === null) return <UnavailableView kind="unavailable" />;
+  if (url === null || !shared) return <UnavailableView kind="unavailable" />;
   return (
-    <AuthedConvex url={url}>
-      <ErrorBoundary fallback={<UnavailableView kind="error" />}>
-        <LiveAdmin />
-      </ErrorBoundary>
-    </AuthedConvex>
+    <ErrorBoundary fallback={<UnavailableView kind="error" />}>
+      <LiveAdmin />
+    </ErrorBoundary>
   );
 }
 
 function LiveAdmin() {
   const gate = useSessionGate();
-  const who = useQuery(isAdminRef, gate === "ready" ? {} : "skip");
+  const who = useCachedQuery(isAdminRef, gate === "ready" ? {} : "skip");
   // The lists are requested only for an admin. The server refuses anyone else.
   const adminArgs = who?.isAdmin === true ? {} : "skip";
-  const listings = useQuery(listListingsRef, adminArgs);
-  const loans = useQuery(listLoansRef, adminArgs);
-  const lenders = useQuery(listLendersRef, adminArgs);
+  const listings = useCachedQuery(listListingsRef, adminArgs);
+  const loans = useCachedQuery(listLoansRef, adminArgs);
+  const lenders = useCachedQuery(listLendersRef, adminArgs);
 
   const removeListing = useMutation(removeListingRef);
   const markTrusted = useMutation(markTrustedRef);

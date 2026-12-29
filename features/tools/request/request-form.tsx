@@ -1,13 +1,13 @@
 "use client";
 
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import { makeFunctionReference } from "convex/server";
 import { useState } from "react";
 
 import { describeRequestError } from "@/features/requests/messages";
 import { createRequestRef } from "@/features/requests/references";
 import { useNow } from "@/features/requests/use-now";
-import { AuthedConvex, ErrorBoundary, useSessionGate } from "@/features/tools/connection";
+import { ErrorBoundary, useCachedQuery, useHasSharedSession, useSessionGate } from "@/features/tools/connection";
 import { errorCodeOf } from "@/features/tools/messages";
 import { todayUtc } from "@/convex/domain/dates";
 import { resolveConvexUrl } from "@/lib/convex-config";
@@ -33,21 +33,20 @@ function StaticView({ kind }: { kind: "unavailable" | "error" }) {
  * NEXT_PUBLIC_CONVEX_URL the page still renders, with a clear notice.
  */
 export function RequestForm({ toolId }: { toolId: string }) {
+  const shared = useHasSharedSession();
   const url = resolveConvexUrl(process.env.NEXT_PUBLIC_CONVEX_URL);
-  if (url === null) return <StaticView kind="unavailable" />;
+  if (url === null || !shared) return <StaticView kind="unavailable" />;
   return (
-    <AuthedConvex url={url}>
-      <ErrorBoundary fallback={<StaticView kind="error" />}>
-        <LiveRequestForm toolId={toolId} />
-      </ErrorBoundary>
-    </AuthedConvex>
+    <ErrorBoundary fallback={<StaticView kind="error" />}>
+      <LiveRequestForm toolId={toolId} />
+    </ErrorBoundary>
   );
 }
 
 function LiveRequestForm({ toolId }: { toolId: string }) {
   const gate = useSessionGate();
-  const tools = useQuery(listActive, gate === "ready" ? {} : "skip");
-  const own = useQuery(listMine, gate === "ready" ? {} : "skip");
+  const tools = useCachedQuery(listActive, gate === "ready" ? {} : "skip");
+  const own = useCachedQuery(listMine, gate === "ready" ? {} : "skip");
   const create = useMutation(createRequestRef);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

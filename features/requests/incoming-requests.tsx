@@ -1,9 +1,9 @@
 "use client";
 
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 
 import { markReturnedRef } from "@/features/loans/references";
-import { AuthedConvex, ErrorBoundary, useSessionGate } from "@/features/tools/connection";
+import { ErrorBoundary, useCachedQuery, useHasSharedSession, useSessionGate } from "@/features/tools/connection";
 import { resolveConvexUrl } from "@/lib/convex-config";
 
 import {
@@ -36,20 +36,19 @@ function UnavailableView({ kind }: { kind: "unavailable" | "error" }) {
  * renders, with a clear notice.
  */
 export function IncomingRequests() {
+  const shared = useHasSharedSession();
   const url = resolveConvexUrl(process.env.NEXT_PUBLIC_CONVEX_URL);
-  if (url === null) return <UnavailableView kind="unavailable" />;
+  if (url === null || !shared) return <UnavailableView kind="unavailable" />;
   return (
-    <AuthedConvex url={url}>
-      <ErrorBoundary fallback={<UnavailableView kind="error" />}>
-        <LiveIncomingRequests />
-      </ErrorBoundary>
-    </AuthedConvex>
+    <ErrorBoundary fallback={<UnavailableView kind="error" />}>
+      <LiveIncomingRequests />
+    </ErrorBoundary>
   );
 }
 
 function LiveIncomingRequests() {
   const gate = useSessionGate();
-  const requests = useQuery(listIncomingRequestsRef, gate === "ready" ? {} : "skip");
+  const requests = useCachedQuery(listIncomingRequestsRef, gate === "ready" ? {} : "skip");
   const approve = useMutation(approveRequestRef);
   const decline = useMutation(declineRequestRef);
   const markReturned = useMutation(markReturnedRef);

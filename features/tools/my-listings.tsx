@@ -1,12 +1,12 @@
 "use client";
 
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import { makeFunctionReference } from "convex/server";
 import { useState } from "react";
 
 import { resolveConvexUrl } from "@/lib/convex-config";
 
-import { AuthedConvex, ErrorBoundary, useSessionGate } from "./connection";
+import { ErrorBoundary, useCachedQuery, useHasSharedSession, useSessionGate } from "./connection";
 import type { ListingValues } from "./listing-form";
 import { describeToolError, errorCodeOf } from "./messages";
 import {
@@ -58,20 +58,19 @@ function UnavailableView({ kind }: { kind: "unavailable" | "error" }) {
  * with a clear notice.
  */
 export function MyListings() {
+  const shared = useHasSharedSession();
   const url = resolveConvexUrl(process.env.NEXT_PUBLIC_CONVEX_URL);
-  if (url === null) return <UnavailableView kind="unavailable" />;
+  if (url === null || !shared) return <UnavailableView kind="unavailable" />;
   return (
-    <AuthedConvex url={url}>
-      <ErrorBoundary fallback={<UnavailableView kind="error" />}>
-        <LiveMyListings />
-      </ErrorBoundary>
-    </AuthedConvex>
+    <ErrorBoundary fallback={<UnavailableView kind="error" />}>
+      <LiveMyListings />
+    </ErrorBoundary>
   );
 }
 
 function LiveMyListings() {
   const gate = useSessionGate();
-  const listings = useQuery(listMine, gate === "ready" ? {} : "skip");
+  const listings = useCachedQuery(listMine, gate === "ready" ? {} : "skip");
   const create = useMutation(createTool);
   const update = useMutation(updateTool);
   const remove = useMutation(removeTool);
