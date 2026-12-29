@@ -97,7 +97,10 @@ describe("REQ-021-AC5: states other than ready show no data, controls or badge",
     expect(html).toMatch(/<h1 id="admin-heading">Admin<\/h1>/);
     expect(count(html, "<h1")).toBe(1);
     expect(html).toContain('aria-labelledby="admin-heading"');
-    expect(html).not.toMatch(/<button|<ul|<li|<h2/);
+    // The error state offers one button, which reloads the page; nothing acts on a listing or a lender.
+    const withoutRetry = html.replace('<button type="button" class="btn btn-secondary">Try again</button>', "");
+    expect(withoutRetry).not.toMatch(/<button|<ul|<li|<h2/);
+    expect(html.includes(">Try again</button>")).toBe(state.kind === "error");
     expect(html).not.toMatch(/trusted|Remove|Neighbour/i);
   });
 

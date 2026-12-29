@@ -76,6 +76,12 @@ import type schema from "./schema";
  *   LIMITS.REQUEST_LIST_LIMIT rows.
  * - listIncoming: requests on tools the caller owns (Incoming requests), newest
  *   first, at most LIMITS.REQUEST_LIST_LIMIT rows.
+ * - Both views give each overdue loan lastReminderAt: when the latest reminder
+ *   for it was recorded as sent (the receivedAt of the overdueReminders row with
+ *   outcome "sent" and the newest reminder date), or null. Failed, skipped and
+ *   reserved rows are not reminders, however many newer ones there are. Only
+ *   overdue rows read reminders: each reads its own reminder rows, newest reminder
+ *   date first, up to the first sent one.
  *
  * Generic refusal: a request that is missing, and a request the caller is not a
  * party to (including any admin who is not a party), both give the same
@@ -135,6 +141,8 @@ export type MyRequest = {
   endDate: string;
   status: BorrowStatus;
   overdue: boolean;
+  /** Overdue loans only: when the latest reminder was recorded as sent (epoch ms), else null. */
+  lastReminderAt: number | null;
 };
 
 export type IncomingRequest = MyRequest & { borrowerRef: string };
@@ -148,9 +156,28 @@ function newestFirst(a: RequestDoc, b: RequestDoc): number {
   return compare(b.createdAt, a.createdAt) || compare(a._id, b._id);
 }
 
+// When the latest reminder recorded as sent was written back, or null. "Latest" is
+// the newest reminder date (reminderDateUtc), not the newest receivedAt. Only "sent"
+// counts: a failed, skipped or still reserved row is not a reminder. The lookup goes
+// through the by_request_outcome_date index with requestId and outcome as equality
+// bounds, so it is ordered by reminderDateUtc inside this loan's sent rows and reads
+// one row, however many newer unsuccessful rows the loan has.
+async function lastReminderSentAt(ctx: ReadCtx, requestId: RequestDoc["_id"]): Promise<number | null> {
+  const sent = await ctx.db
+    .query("overdueReminders")
+    .withIndex("by_request_outcome_date", (q) => q.eq("requestId", requestId).eq("outcome", "sent"))
+    .order("desc")
+    .first();
+  return sent === null ? null : sent.receivedAt;
+}
+
 // Rows are built from named fields so nothing else (ownerId, toolId, borrowerId)
 // can leak. The overdue flag comes from the server clock.
-function toMyRequest(request: RequestDoc, today: string): MyRequest {
+async function toMyRequest(ctx: ReadCtx, request: RequestDoc, today: string): Promise<MyRequest> {
+  const overdue = isOverdueLoan(
+    { id: request._id, startDate: request.startDate, endDate: request.endDate, status: request.status },
+    today,
+  );
   return {
     id: request._id,
     toolName: request.toolNameAtRequest,
@@ -158,10 +185,8 @@ function toMyRequest(request: RequestDoc, today: string): MyRequest {
     startDate: request.startDate,
     endDate: request.endDate,
     status: request.status,
-    overdue: isOverdueLoan(
-      { id: request._id, startDate: request.startDate, endDate: request.endDate, status: request.status },
-      today,
-    ),
+    overdue,
+    lastReminderAt: overdue ? await lastReminderSentAt(ctx, request._id) : null,
   };
 }
 
@@ -314,7 +339,9 @@ export const listMine = queryGeneric({
       .withIndex("by_borrower", (q) => q.eq("borrowerId", viewer.user._id))
       .order("desc")
       .take(LIMITS.REQUEST_LIST_LIMIT);
-    return own.sort(newestFirst).map((request) => toMyRequest(request, today));
+    const rows: MyRequest[] = [];
+    for (const request of own.sort(newestFirst)) rows.push(await toMyRequest(c, request, today));
+    return rows;
   },
 });
 
@@ -329,9 +356,13 @@ export const listIncoming = queryGeneric({
       .withIndex("by_owner", (q) => q.eq("ownerId", viewer.user._id))
       .order("desc")
       .take(LIMITS.REQUEST_LIST_LIMIT);
-    return received.sort(newestFirst).map((request) => ({
-      ...toMyRequest(request, today),
-      borrowerRef: borrowerRef(request.ownerId, request.borrowerId),
-    }));
+    const rows: IncomingRequest[] = [];
+    for (const request of received.sort(newestFirst)) {
+      rows.push({
+        ...(await toMyRequest(c, request, today)),
+        borrowerRef: borrowerRef(request.ownerId, request.borrowerId),
+      });
+    }
+    return rows;
   },
 });

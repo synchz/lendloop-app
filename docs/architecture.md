@@ -36,7 +36,7 @@ n8n talks to Convex only through signed HTTP endpoints. A Convex mutation never 
 3. A scheduled sweep (every 60 seconds) finds due outbox rows and schedules the dispatcher. The dispatcher takes a short lease, signs the payload and posts it to n8n at `N8N_WEBHOOK_URL`. It retries only network errors, timeouts and retryable statuses, up to five attempts, then marks the event exhausted.
 4. n8n verifies the signature, time window, event id and schema before any side effect, records a mock notification, and writes the outcome back to Convex through the signed event write-back endpoint. Convex applies it to the outbox row and stores a receipt, so a repeat returns the stored outcome.
 5. Every day at 09:00 UTC an n8n schedule calls the signed overdue query. Convex selects approved loans whose end date is before the server's UTC date, reserves each returned loan for 30 minutes, and answers with a deterministic reminder key per loan. n8n records a mock reminder and writes each outcome back; Convex keeps one reminder row per loan and UTC day.
-6. A failed n8n run is reported by the error workflow to the signed failure endpoint; an admin sees exhausted events and failure reports in `admin:listDeliveryFailures`.
+6. A failed n8n run is reported by the error workflow to the signed failure endpoint; an admin sees exhausted events and failure reports in the Delivery failures section of the admin page, which reads `admin:listDeliveryFailures`.
 
 ## Rules that shape the design
 
@@ -51,9 +51,9 @@ n8n talks to Convex only through signed HTTP endpoints. A Convex mutation never 
 ## Environments
 
 - **Local, no Docker:** `npm run dev`, `npx convex dev` (local deployment), local n8n, optional Clerk development instance. This is the route that has been run.
-- **Docker Compose:** n8n (and optionally the web app) in containers on a Linux host, Convex on the host. **Verified** on `14f359a`. See the [README](../README.md#route-b-docker-compose-for-reviewers-verified-on-linux-docker).
+- **Docker Compose:** n8n (and optionally the web app) in containers on a Linux host, Convex on the host. **Verified** on `14f359a`. See [Route B in the setup guide](setup.md#route-b-docker-compose-for-reviewers-verified-on-linux-docker).
 - **Production:** not built. See the [production note](production-note.md).
 
 ## Verification
 
-CI runs install, lint, typecheck, unit, Convex tests and build. The integration, workflow validator, browser, accessibility, live and Clerk checks are run by hand; see the [README](../README.md#tests-and-checks).
+CI runs install, lint, typecheck, unit, Convex tests and build. The integration, workflow validator, browser, accessibility, live and Clerk checks are run by hand; see [Verification](verification.md#tests-and-checks).

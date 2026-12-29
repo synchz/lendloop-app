@@ -6,7 +6,7 @@ This note separates what the take-home delivers today from what would be needed 
 
 - Runs locally: Next.js dev server, a local Convex deployment, a local n8n 2.50.20, and optionally a Clerk development instance. All on free or self-hosted tiers, no paid dependency.
 - Notification and reminder delivery is a **mock**: a record in n8n's static data. Nothing reaches a person. There is no contact lookup.
-- Real Clerk sign-in journeys run against a Clerk development instance with synthetic test users; they were extended to the signed-in flows. They passed 21 of 21 on `bc01eb2`; later commits change documentation only.
+- Real Clerk sign-in journeys run against a Clerk development instance with synthetic test users; they were extended to the signed-in flows. They passed 21 of 21 on `bc01eb2`; later commits include code changes, among them the Clerk journey extensions in `c0dbcec` and the design changes in `cf89f3e`.
 - The Docker Compose reviewer route was verified on a Linux Docker host on `14f359a`: n8n and the web app start, ports 5678 and 3000 bind to `127.0.0.1` only, and the three workflow imports succeed.
 - The 09:00 UTC schedule firing has not been observed; it was exercised by hand.
 - Convex enforces every rule and keeps every uniqueness guarantee; n8n only sends and reports back.
@@ -20,6 +20,7 @@ This note separates what the take-home delivers today from what would be needed 
 - Run n8n on its own host, behind a reverse proxy that terminates TLS, with the editor not exposed to the internet (VPN or allowlist) and only `/webhook/lendloop/v1/events` reachable from Convex. `N8N_WEBHOOK_URL` and `LENDLOOP_CONVEX_SITE_URL` must be `https`; the code already refuses plain `http` for non-loopback hosts.
 - n8n needs `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` for its Code nodes, which exposes the whole environment to every Code node. Dedicate the instance to LendLoop and give it only the variables it needs, or move signing out of Code nodes.
 - Remove `N8N_SECURE_COOKIE=false` and host networking from the reviewer Compose file; do not reuse that file.
+- The web app already sends a Content Security Policy and the other browser security headers (see [security headers](security-and-data-minimization.md#security-headers)). Before production, send `Strict-Transport-Security` from the TLS proxy, and replace `'unsafe-inline'` in `script-src` with a per-request nonce.
 
 ### Secrets and rotation
 
@@ -51,7 +52,7 @@ This note separates what the take-home delivers today from what would be needed 
 ### Abuse controls and rate limits
 
 - Today's limits: 10 pending requests per borrower, no overlapping pending requests per tool, 16384 byte inbound bodies, 200 row lists. There is no rate limit on sign-in, listing creation or request creation.
-- Add per-user rate limits on mutations, a cap on listings per user, rate limiting and an allowlist at the proxy in front of the signed endpoints, and automated sign-up protection (Clerk).
+- Add per-user rate limits on mutations, a cap on listings per user, rate limiting and an allowlist at the proxy in front of the signed endpoints, and automated sign-up protection (Clerk). Inside Convex, the signed endpoints rely on the replay window, receipts and the body limit instead; why a rate limit is not added there is in [Replay window, idempotency and rate limiting](security-and-data-minimization.md#replay-window-idempotency-and-rate-limiting).
 - Add paging to the 200 row lists, and a way to reach a lender beyond the newest 200 in the admin page.
 
 ### Audit trail and admin recovery

@@ -58,3 +58,27 @@ const STATUS_BADGE_CLASSES: Readonly<Record<string, string>> = {
 export function statusBadgeClass(status: string): string {
   return Object.hasOwn(STATUS_BADGE_CLASSES, status) ? STATUS_BADGE_CLASSES[status] : "badge badge-declined";
 }
+
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
+
+function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+/** How long ago an instant was, in whole minutes, hours or days: "just now", "1 hour ago", "2 days ago". */
+export function timeAgo(instantMs: number, nowMs: number): string {
+  const elapsed = nowMs - instantMs;
+  // A clock a little behind the server's must not show a time in the future.
+  if (elapsed < MINUTE_MS) return "just now";
+  if (elapsed < HOUR_MS) return `${plural(Math.floor(elapsed / MINUTE_MS), "minute", "minutes")} ago`;
+  if (elapsed < DAY_MS) return `${plural(Math.floor(elapsed / HOUR_MS), "hour", "hours")} ago`;
+  return `${plural(Math.floor(elapsed / DAY_MS), "day", "days")} ago`;
+}
+
+/** An instant as a UTC date and time to the minute: "2026-12-27 09:00 UTC". */
+export function utcMinute(instantMs: number): string {
+  const iso = new Date(instantMs).toISOString();
+  return `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`;
+}

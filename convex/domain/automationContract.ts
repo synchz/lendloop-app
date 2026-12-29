@@ -40,10 +40,7 @@ export const SIGNATURE_PREFIX = "v1=" as const;
 export const TIMESTAMP_SKEW_SECONDS = 300;
 // Bodies are small; anything larger is refused before it is parsed.
 export const MAX_BODY_BYTES = 16384;
-export const EVENT_ID_MAX = 128;
 export const IDEMPOTENCY_KEY_MAX = 200;
-export const PROVIDER_REF_MAX = 128;
-export const ERROR_CODE_MAX = 64;
 export const OVERDUE_QUERY_LIMIT_MAX = 100;
 
 export const WRITE_OPERATIONS = ["reminders.writeback", "events.writeback", "failures"] as const;

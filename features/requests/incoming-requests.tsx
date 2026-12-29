@@ -13,11 +13,14 @@ import {
 } from "./incoming-requests-view";
 import { approveRequestRef, declineRequestRef, listIncomingRequestsRef } from "./references";
 import { useActionRunner } from "./use-action-runner";
+import { useNow } from "./use-now";
 
 const noActions: IncomingRequestsActions = {
   approve: async () => undefined,
   decline: async () => undefined,
   markReturned: async () => undefined,
+  askConfirm: () => undefined,
+  cancelConfirm: () => undefined,
 };
 
 function UnavailableView({ kind }: { kind: "unavailable" | "error" }) {
@@ -50,7 +53,8 @@ function LiveIncomingRequests() {
   const approve = useMutation(approveRequestRef);
   const decline = useMutation(declineRequestRef);
   const markReturned = useMutation(markReturnedRef);
-  const { busyId, status, error, run } = useActionRunner();
+  const { busyId, status, error, run, confirm, askConfirm, cancelConfirm } = useActionRunner();
+  const now = useNow();
 
   // Each call names only the request; the server derives who is asking.
   const actions: IncomingRequestsActions = {
@@ -69,6 +73,8 @@ function LiveIncomingRequests() {
         const result = await markReturned({ requestId: id });
         return result.alreadyReturned ? "That loan was already marked as returned." : "Marked as returned.";
       }),
+    askConfirm,
+    cancelConfirm,
   };
 
   let state: IncomingRequestsState;
@@ -78,6 +84,14 @@ function LiveIncomingRequests() {
   else state = { kind: "ready", requests };
 
   return (
-    <IncomingRequestsView state={state} actions={actions} busyId={busyId} status={status} error={error} />
+    <IncomingRequestsView
+      state={state}
+      actions={actions}
+      busyId={busyId}
+      status={status}
+      error={error}
+      confirm={confirm}
+      now={now}
+    />
   );
 }

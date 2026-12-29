@@ -35,14 +35,14 @@ const INCOMING: IncomingRequestRow = { ...MINE, borrowerRef: "Neighbour 0A1B2C3"
 
 function renderMine(props: Partial<MyRequestsViewProps> & Pick<MyRequestsViewProps, "state">): string {
   return renderToStaticMarkup(
-    createElement(MyRequestsView, { actions: { markReturned: noop }, busyId: null, status: null, error: null, ...props }),
+    createElement(MyRequestsView, { actions: { markReturned: noop, askConfirm: () => undefined, cancelConfirm: () => undefined }, busyId: null, status: null, error: null, ...props }),
   );
 }
 
 function renderIncoming(props: Partial<IncomingRequestsViewProps> & Pick<IncomingRequestsViewProps, "state">): string {
   return renderToStaticMarkup(
     createElement(IncomingRequestsView, {
-      actions: { approve: noop, decline: noop, markReturned: noop },
+      actions: { approve: noop, decline: noop, markReturned: noop, askConfirm: () => undefined, cancelConfirm: () => undefined },
       busyId: null,
       status: null,
       error: null,
@@ -116,12 +116,14 @@ describe("REQ-014-AC5 / REQ-015: one request being sent holds every button", () 
 });
 
 describe("REQ-018 / REQ-019: states", () => {
-  it("shows no list, no row text and no button while loading, in error, signed out or unavailable", () => {
+  it("shows no list, no row text and no action while loading, in error, signed out or unavailable", () => {
     for (const kind of ["loading", "error", "signed-out", "unavailable"] as const) {
       for (const html of [renderMine({ state: { kind } }), renderIncoming({ state: { kind } })]) {
         expect(html, kind).not.toContain("<ul");
         expect(html, kind).not.toContain("Cordless drill");
-        expect(buttons(html), kind).toEqual([]);
+        // The error state offers one way out: reloading the page. Nothing acts on a request.
+        const labels = buttons(html).map((button) => button.replace(/<[^>]+>/g, ""));
+        expect(labels, kind).toEqual(kind === "error" ? ["Try again"] : []);
       }
     }
   });

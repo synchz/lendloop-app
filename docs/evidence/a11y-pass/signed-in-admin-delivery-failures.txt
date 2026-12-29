@@ -1,0 +1,265 @@
+Page: /admin (admin)
+Final URL path: /admin
+
+Checks:
+  [pass] form controls have an accessible name: 0 controls, 0 without a name
+  [pass] one h1 and no skipped heading level: outline h1 "Admin", h2 "Listings", h2 "All loans", h2 "Trusted lenders", h2 "Delivery failures", h3 "Exhausted events", h3 "Workflow failure reports"
+  [pass] landmarks exist: main 1, banner 1, navigation 1, contentinfo 0
+  [pass] images have alt: 1 images, 0 without alt
+  [pass] buttons and links have a name: 12 buttons and links, 0 without a name
+  [pass] first Tab reaches the skip link: first focus: Skip to main content
+  [pass] focus is visible: 12 elements reached, 0 without a focus indicator
+  [pass] no Content Security Policy violation: none reported
+
+Tab order (first presses):
+  1. Skip to main content
+  2. LendLoop
+  3. Dashboard
+  4. Browse tools
+  5. My listings
+  6. My requests
+  7. Incoming requests
+  8. Admin
+  9. Open user menu
+  10. Mark trusted for Neighbour 1443UN0
+  11. Mark trusted for Neighbour 0LE2I2N
+  12. Mark trusted for Neighbour 1HHVSZM
+
+Accessibility tree (page.ariaSnapshot of <body>):
+- link "Skip to main content":
+  - /url: "#main-content"
+- banner:
+  - link "LendLoop":
+    - /url: /dashboard
+  - navigation "Primary":
+    - link "Dashboard":
+      - /url: /dashboard
+    - link "Browse tools":
+      - /url: /tools
+    - link "My listings":
+      - /url: /my-listings
+    - link "My requests":
+      - /url: /my-requests
+    - link "Incoming requests":
+      - /url: /incoming-requests
+    - link "Admin":
+      - /url: /admin
+  - button "Open user menu":
+    - img "'s logo"
+- main:
+  - region "Admin":
+    - heading "Admin" [level=1]
+    - status
+    - paragraph: Admins can remove any listing, see all loans and mark a lender trusted, and see notifications that could not be delivered. Removing a listing keeps its requests and loans. The badge gives no extra rights. Dates are UTC calendar dates and include both the first and the last day.
+    - region "Listings":
+      - heading "Listings" [level=2]
+      - status: There are no active listings.
+    - region "All loans":
+      - heading "All loans" [level=2]
+      - paragraph: 18 loans shown.
+      - list "All loans":
+        - listitem:
+          - strong: E2E Cordless drill my8l61eb
+          - text: "Category: Tools Dates: 2027-01-08 to 2027-01-10 Status: Declined Lender: Neighbour 0LE2I2N Borrower: Neighbour 1HHVSZM"
+        - listitem:
+          - strong: E2E Cordless drill my8l61eb
+          - text: "Category: Tools Dates: 2027-01-01 to 2027-01-03 Status: Returned Lender: Neighbour 0LE2I2N Borrower: Neighbour 1HHVSZM"
+        - listitem:
+          - strong: E2E Tile cutter my8l0fr8
+          - text: "Category: Tools Dates: 2027-01-02 to 2027-01-04 Status: Declined Lender: Neighbour 0LE2I2N Borrower: Neighbour 1HHVSZM"
+        - listitem:
+          - strong: E2E Cordless drill my8kmay2
+          - text: "Category: Tools Dates: 2027-01-08 to 2027-01-10 Status: Declined Lender: Neighbour 0LE2I2N Borrower: Neighbour 1HHVSZM"
+        - listitem:
+          - strong: E2E Cordless drill my8kmay2
+          - text: "Category: Tools Dates: 2027-01-01 to 2027-01-03 Status: Returned Lender: Neighbour 0LE2I2N Borrower: Neighbour 1HHVSZM"
+        - listitem:
+          - strong: E2E Tile cutter my8kfu38
+          - text: "Category: Tools Dates: 2027-01-02 to 2027-01-04 Status: Declined Lender: Neighbour 0LE2I2N Borrower: Neighbour 1HHVSZM"
+        - listitem:
+          - strong: E2E Cordless drill my8k7udj
+          - text: "Category: Tools Dates: 2027-01-08 to 2027-01-10 Status: Declined Lender: Neighbour 0LE2I2N Borrower: Neighbour 1HHVSZM"
+        - listitem:
+          - strong: E2E Cordless drill my8k7udj
+          - text: "Category: Tools Dates: 2027-01-01 to 2027-01-03 Status: Returned Lender: Neighbour 0LE2I2N Borrower: Neighbour 1HHVSZM"
+        - listitem:
+          - strong: E2E Tile cutter my8k1z3y
+          - text: "Category: Tools Dates: 2027-01-02 to 2027-01-04 Status: Declined Lender: Neighbour 0LE2I2N Borrower: Neighbour 1HHVSZM"
+        - listitem:
+          - strong: E2E Cordless drill my8k0bd6
+          - text: "Category: Tools Dates: 2027-01-08 to 2027-01-10 Status: Declined Lender: Neighbour 0LE2I2N Borrower: Neighbour 1HHVSZM"
+        - listitem:
+          - strong: E2E Cordless drill my8k0bd6
+          - text: "Category: Tools Dates: 2027-01-01 to 2027-01-03 Status: Returned Lender: Neighbour 0LE2I2N Borrower: Neighbour 1HHVSZM"
+        - listitem:
+          - strong: E2E Tile cutter my8jtjh5
+          - text: "Category: Tools Dates: 2027-01-02 to 2027-01-04 Status: Declined Lender: Neighbour 0LE2I2N Borrower: Neighbour 1HHVSZM"
+        - listitem:
+          - strong: E2E Cordless drill my8jnenr
+          - text: "Category: Tools Dates: 2027-01-08 to 2027-01-10 Status: Declined Lender: Neighbour 0LE2I2N Borrower: Neighbour 1HHVSZM"
+        - listitem:
+          - strong: E2E Cordless drill my8jnenr
+          - text: "Category: Tools Dates: 2027-01-01 to 2027-01-03 Status: Returned Lender: Neighbour 0LE2I2N Borrower: Neighbour 1HHVSZM"
+        - listitem:
+          - strong: E2E Tile cutter my8jhdjj
+          - text: "Category: Tools Dates: 2027-01-02 to 2027-01-04 Status: Declined Lender: Neighbour 0LE2I2N Borrower: Neighbour 1HHVSZM"
+        - listitem:
+          - strong: E2E Cordless drill my8jfsos
+          - text: "Category: Tools Dates: 2027-01-08 to 2027-01-10 Status: Declined Lender: Neighbour 0LE2I2N Borrower: Neighbour 1HHVSZM"
+        - listitem:
+          - strong: E2E Cordless drill my8jfsos
+          - text: "Category: Tools Dates: 2027-01-01 to 2027-01-03 Status: Returned Lender: Neighbour 0LE2I2N Borrower: Neighbour 1HHVSZM"
+        - listitem:
+          - strong: E2E Tile cutter my8j9w0y
+          - text: "Category: Tools Dates: 2027-01-02 to 2027-01-04 Status: Declined Lender: Neighbour 0LE2I2N Borrower: Neighbour 1HHVSZM"
+    - region "Trusted lenders":
+      - heading "Trusted lenders" [level=2]
+      - paragraph: 3 lenders shown.
+      - list "Trusted lenders":
+        - listitem:
+          - strong: Neighbour 1443UN0
+          - text: Not a trusted lender
+          - button "Mark trusted for Neighbour 1443UN0": Mark trusted
+        - listitem:
+          - strong: Neighbour 0LE2I2N
+          - text: Not a trusted lender
+          - button "Mark trusted for Neighbour 0LE2I2N": Mark trusted
+        - listitem:
+          - strong: Neighbour 1HHVSZM
+          - text: Not a trusted lender
+          - button "Mark trusted for Neighbour 1HHVSZM": Mark trusted
+    - region "Delivery failures":
+      - heading "Delivery failures" [level=2]
+      - paragraph: Notification events that were not delivered, and failed n8n runs. Times are UTC. An exhausted event is not sent again by itself; recovery is a manual step in the Convex dashboard.
+      - heading "Exhausted events" [level=3]
+      - paragraph: 42 exhausted events shown.
+      - list "Exhausted events":
+        - listitem:
+          - strong: borrow_request.returned
+          - text: "Attempts: 1 Failure: HTTP_501 (permanent) Created: 2026-12-29 10:51:49 UTC Exhausted: 2026-12-29 10:52:33 UTC Event id: evt_borrow_request_returned_<id> Correlation ids: none"
+        - listitem:
+          - strong: borrow_request.declined
+          - text: "Attempts: 1 Failure: HTTP_501 (permanent) Created: 2026-12-29 10:51:48 UTC Exhausted: 2026-12-29 10:52:33 UTC Event id: evt_borrow_request_declined_<id> Correlation ids: none"
+        - listitem:
+          - strong: borrow_request.created
+          - text: "Attempts: 1 Failure: HTTP_501 (permanent) Created: 2026-12-29 10:51:47 UTC Exhausted: 2026-12-29 10:52:33 UTC Event id: evt_borrow_request_created_<id> Correlation ids: none"
+        - listitem:
+          - strong: borrow_request.approved
+          - text: "Attempts: 1 Failure: HTTP_501 (permanent) Created: 2026-12-29 10:51:46 UTC Exhausted: 2026-12-29 10:52:33 UTC Event id: evt_borrow_request_approved_<id> Correlation ids: none"
+        - listitem:
+          - strong: borrow_request.created
+          - text: "Attempts: 1 Failure: HTTP_501 (permanent) Created: 2026-12-29 10:51:44 UTC Exhausted: 2026-12-29 10:52:33 UTC Event id: evt_borrow_request_created_<id> Correlation ids: none"
+        - listitem:
+          - strong: borrow_request.declined
+          - text: "Attempts: 1 Failure: HTTP_501 (permanent) Created: 2026-12-29 10:47:32 UTC Exhausted: 2026-12-29 10:47:33 UTC Event id: evt_borrow_request_declined_<id> Correlation ids: none"
+        - listitem:
+          - strong: borrow_request.created
+          - text: "Attempts: 1 Failure: HTTP_501 (permanent) Created: 2026-12-29 10:47:29 UTC Exhausted: 2026-12-29 10:47:33 UTC Event id: evt_borrow_request_created_<id> Correlation ids: none"
+        - listitem:
+          - strong: borrow_request.returned
+          - text: "Attempts: 1 Failure: HTTP_501 (permanent) Created: 2026-12-29 10:36:30 UTC Exhausted: 2026-12-29 10:36:33 UTC Event id: evt_borrow_request_returned_<id> Correlation ids: none"
+        - listitem:
+          - strong: borrow_request.declined
+          - text: "Attempts: 1 Failure: HTTP_501 (permanent) Created: 2026-12-29 10:36:28 UTC Exhausted: 2026-12-29 10:36:33 UTC Event id: evt_borrow_request_declined_<id> Correlation ids: none"
+        - listitem:
+          - strong: borrow_request.created
+          - text: "Attempts: 1 Failure: HTTP_501 (permanent) Created: 2026-12-29 10:36:27 UTC Exhausted: 2026-12-29 10:36:33 UTC Event id: evt_borrow_request_created_<id> Correlation ids: none"
+        - listitem:
+          - strong: borrow_request.approved
+          - text: "Attempts: 1 Failure: HTTP_501 (permanent) Created: 2026-12-29 10:36:26 UTC Exhausted: 2026-12-29 10:36:33 UTC Event id: evt_borrow_request_approved_<id> Correlation ids: none"
+        - listitem:
+          - strong: borrow_request.created
+          - text: "Attempts: 1 Failure: HTTP_501 (permanent) Created: 2026-12-29 10:36:23 UTC Exhausted: 2026-12-29 10:36:33 UTC Event id: evt_borrow_request_created_<id> Correlation ids: none"
+        - listitem:
+          - strong: borrow_request.declined
+          - text: "Attempts: 1 Failure: HTTP_501 (permanent) Created: 2026-12-29 10:04:42 UTC Exhausted: 2026-12-29 10:35:33 UTC Event id: evt_borrow_request_declined_<id> Correlation ids: none"
+        - listitem:
+          - strong: borrow_request.created
+          - text: "Attempts: 1 Failure: HTTP_501 (permanent) Created: 2026-12-29 10:04:39 UTC Exhausted: 2026-12-29 10:35:33 UTC Event id: evt_borrow_request_created_<id> Correlation ids: none"
+        - listitem:
+          - strong: borrow_request.declined
+          - text: "Attempts: 1 Failure: HTTP_501 (permanent) Created: 2026-12-29 09:58:54 UTC Exhausted: 2026-12-29 10:35:33 UTC Event id: evt_borrow_request_declined_<id> Correlation ids: none"
+        - listitem:
+          - strong: borrow_request.created
+          - text: "Attempts: 1 Failure: HTTP_501 (permanent) Created: 2026-12-29 09:58:50 UTC Exhausted: 2026-12-29 10:35:33 UTC Event id: evt_borrow_request_created_<id> Correlation ids: none"
+        - listitem:
+          - strong: borrow_request.declined
+          - text: "Attempts: 1 Failure: HTTP_501 (permanent) Created: 2026-12-29 10:20:43 UTC Exhausted: 2026-12-29 10:33:34 UTC Event id: evt_borrow_request_declined_<id> Correlation ids: none"
+        - listitem:
+          - strong: borrow_request.created
+          - text: "Attempts: 1 Failure: HTTP_501 (permanent) Created: 2026-12-29 10:20:39 UTC Exhausted: 2026-12-29 10:33:34 UTC Event id: evt_borrow_request_created_<id> Correlation ids: none"
+        - listitem:
+          - strong: borrow_request.returned
+          - text: "Attempts: 1 Failure: HTTP_501 (permanent) Created: 2026-12-29 10:09:23 UTC Exhausted: 2026-12-29 10:33:33 UTC Event id: evt_borrow_request_returned_<id> Correlation ids: none"
+        - listitem:
+          - strong: borrow_request.declined
+          - text: "Attempts: 1 Failure: HTTP_501 (permanent) Created: 2026-12-29 10:09:21 UTC Exhausted: 2026-12-29 10:33:33 UTC Event id: evt_borrow_request_declined_<id> Correlation ids: none"
+        - listitem:
+          - strong: borrow_request.created
+          - text: "Attempts: 1 Failure: HTTP_501 (permanent) Created: 2026-12-29 10:09:20 UTC Exhausted: 2026-12-29 10:33:33 UTC Event id: evt_borrow_request_created_<id> Correlation ids: none"
+        - listitem:
+          - strong: borrow_request.approved
+          - text: "Attempts: 1 Failure: HTTP_501 (permanent) Created: 2026-12-29 10:09:19 UTC Exhausted: 2026-12-29 10:33:33 UTC Event id: evt_borrow_request_approved_<id> Correlation ids: none"
+        - listitem:
+          - strong: borrow_request.created
+          - text: "Attempts: 1 Failure: HTTP_501 (permanent) Created: 2026-12-29 10:09:16 UTC Exhausted: 2026-12-29 10:33:33 UTC Event id: evt_borrow_request_created_<id> Correlation ids: none"
+        - listitem:
+          - strong: borrow_request.returned
+          - text: "Attempts: 1 Failure: HTTP_501 (permanent) Created: 2026-12-29 10:03:26 UTC Exhausted: 2026-12-29 10:33:33 UTC Event id: evt_borrow_request_returned_<id> Correlation ids: none"
+        - listitem:
+          - strong: borrow_request.declined
+          - text: "Attempts: 1 Failure: HTTP_501 (permanent) Created: 2026-12-29 10:03:25 UTC Exhausted: 2026-12-29 10:33:33 UTC Event id: evt_borrow_request_declined_<id> Correlation ids: none"
+        - listitem:
+          - strong: borrow_request.created
+          - text: "Attempts: 1 Failure: HTTP_501 (permanent) Created: 2026-12-29 10:03:24 UTC Exhausted: 2026-12-29 10:33:33 UTC Event id: evt_borrow_request_created_<id> Correlation ids: none"
+        - listitem:
+          - strong: borrow_request.approved
+          - text: "Attempts: 1 Failure: HTTP_501 (permanent) Created: 2026-12-29 10:03:22 UTC Exhausted: 2026-12-29 10:33:33 UTC Event id: evt_borrow_request_approved_<id> Correlation ids: none"
+        - listitem:
+          - strong: borrow_request.created
+          - text: "Attempts: 1 Failure: HTTP_501 (permanent) Created: 2026-12-29 10:03:20 UTC Exhausted: 2026-12-29 10:33:33 UTC Event id: evt_borrow_request_created_<id> Correlation ids: none"
+        - listitem:
+          - strong: borrow_request.declined
+          - text: "Attempts: 1 Failure: HTTP_501 (permanent) Created: 2026-12-29 10:31:31 UTC Exhausted: 2026-12-29 10:31:34 UTC Event id: evt_borrow_request_declined_<id> Correlation ids: none"
+        - listitem:
+          - strong: borrow_request.created
+          - text: "Attempts: 1 Failure: HTTP_501 (permanent) Created: 2026-12-29 10:31:27 UTC Exhausted: 2026-12-29 10:31:34 UTC Event id: evt_borrow_request_created_<id> Correlation ids: none"
+        - listitem:
+          - strong: borrow_request.declined
+          - text: "Attempts: 1 Failure: HTTP_501 (permanent) Created: 2026-12-29 10:14:11 UTC Exhausted: 2026-12-29 10:31:34 UTC Event id: evt_borrow_request_declined_<id> Correlation ids: none"
+        - listitem:
+          - strong: borrow_request.created
+          - text: "Attempts: 1 Failure: HTTP_501 (permanent) Created: 2026-12-29 10:14:07 UTC Exhausted: 2026-12-29 10:31:34 UTC Event id: evt_borrow_request_created_<id> Correlation ids: none"
+        - listitem:
+          - strong: borrow_request.returned
+          - text: "Attempts: 1 Failure: HTTP_501 (permanent) Created: 2026-12-29 10:25:15 UTC Exhausted: 2026-12-29 10:31:34 UTC Event id: evt_borrow_request_returned_<id> Correlation ids: none"
+        - listitem:
+          - strong: borrow_request.declined
+          - text: "Attempts: 1 Failure: HTTP_501 (permanent) Created: 2026-12-29 10:25:14 UTC Exhausted: 2026-12-29 10:31:34 UTC Event id: evt_borrow_request_declined_<id> Correlation ids: none"
+        - listitem:
+          - strong: borrow_request.created
+          - text: "Attempts: 1 Failure: HTTP_501 (permanent) Created: 2026-12-29 10:25:13 UTC Exhausted: 2026-12-29 10:31:34 UTC Event id: evt_borrow_request_created_<id> Correlation ids: none"
+        - listitem:
+          - strong: borrow_request.approved
+          - text: "Attempts: 1 Failure: HTTP_501 (permanent) Created: 2026-12-29 10:25:11 UTC Exhausted: 2026-12-29 10:31:34 UTC Event id: evt_borrow_request_approved_<id> Correlation ids: none"
+        - listitem:
+          - strong: borrow_request.created
+          - text: "Attempts: 1 Failure: HTTP_501 (permanent) Created: 2026-12-29 10:25:09 UTC Exhausted: 2026-12-29 10:31:34 UTC Event id: evt_borrow_request_created_<id> Correlation ids: none"
+        - listitem:
+          - strong: borrow_request.returned
+          - text: "Attempts: 1 Failure: HTTP_501 (permanent) Created: 2026-12-29 10:19:23 UTC Exhausted: 2026-12-29 10:31:33 UTC Event id: evt_borrow_request_returned_<id> Correlation ids: none"
+        - listitem:
+          - strong: borrow_request.declined
+          - text: "Attempts: 1 Failure: HTTP_501 (permanent) Created: 2026-12-29 10:19:22 UTC Exhausted: 2026-12-29 10:31:33 UTC Event id: evt_borrow_request_declined_<id> Correlation ids: none"
+        - listitem:
+          - strong: borrow_request.created
+          - text: "Attempts: 1 Failure: HTTP_501 (permanent) Created: 2026-12-29 10:19:21 UTC Exhausted: 2026-12-29 10:31:33 UTC Event id: evt_borrow_request_created_<id> Correlation ids: none"
+        - listitem:
+          - strong: borrow_request.approved
+          - text: "Attempts: 1 Failure: HTTP_501 (permanent) Created: 2026-12-29 10:19:20 UTC Exhausted: 2026-12-29 10:31:33 UTC Event id: evt_borrow_request_approved_<id> Correlation ids: none"
+        - listitem:
+          - strong: borrow_request.created
+          - text: "Attempts: 1 Failure: HTTP_501 (permanent) Created: 2026-12-29 10:19:18 UTC Exhausted: 2026-12-29 10:31:33 UTC Event id: evt_borrow_request_created_<id> Correlation ids: none"
+      - heading "Workflow failure reports" [level=3]
+      - paragraph: No workflow failure reports.
+- alert

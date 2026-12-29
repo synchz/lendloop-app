@@ -898,6 +898,13 @@ header {
   margin-top: 0.25rem;
 }
 
+/* When the latest overdue reminder was recorded; plain muted text under the warning. */
+.reminder-note {
+  font-size: 0.8125rem;
+  color: var(--color-ink-muted);
+  margin-top: 0.25rem;
+}
+
 /* ===== INLINE NOTICE (help text in forms) ===== */
 .form-help {
   font-size: 0.8125rem;

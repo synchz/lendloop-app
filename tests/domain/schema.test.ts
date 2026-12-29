@@ -157,6 +157,7 @@ describe("REQ-023-AC1: reserved tables and indexes", () => {
     });
     expect(indexes(schema.tables.overdueReminders)).toEqual({
       by_request_date: ["requestId", "reminderDateUtc"],
+      by_request_outcome_date: ["requestId", "outcome", "reminderDateUtc"],
     });
     expect(indexes(schema.tables.overdueQueryReceipts)).toEqual({
       by_eventId: ["eventId"],
