@@ -2,7 +2,7 @@
 
 ## Requirement
 
-PRC-62, security and UX part (points 2 and 3 of the review). Add the browser security headers the live site does not send, confirm and document the replay and abuse controls of the signed endpoints, give the forms the same length and date limits as the server, run a scripted accessibility pass and fix what it finds, improve weak empty and error states, ask for confirmation before the final steps Decline and Mark returned, show the latest overdue reminder, and make every admin count use singular and plural forms. Change only what is needed; the server stays the only authority.
+Review follow-up, security and UX part. Add the browser security headers the live site does not send, confirm and document the replay and abuse controls of the signed endpoints, give the forms the same length and date limits as the server, run a scripted accessibility pass and fix what it finds, improve weak empty and error states, ask for confirmation before the final steps Decline and Mark returned, show the latest overdue reminder, and make every admin count use singular and plural forms. Change only what is needed; the server stays the only authority.
 
 ## Use cases
 

@@ -2,7 +2,7 @@
 
 ## Requirement
 
-PRC-62, documentation part. Make the public repository easy for a reviewer to skim and to find their way around, and document the security model and the n8n failure path. Documentation only: no application, Convex, workflow export or test code changes.
+Review follow-up, documentation part. Make the public repository easy for a reviewer to skim and to find their way around, and document the security model and the n8n failure path. Documentation only: no application, Convex, workflow export or test code changes.
 
 ## Use cases
 
