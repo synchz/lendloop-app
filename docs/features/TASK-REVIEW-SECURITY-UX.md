@@ -61,7 +61,7 @@ Checked in the code and the tests, then documented: the 300 second window (`STAL
 
 ### Latest overdue reminder
 
-`requests:listMine` and `requests:listIncoming` return `lastReminderAt` on every row: for an overdue loan, the `receivedAt` of its newest `overdueReminders` row with outcome `sent` (newest reminder date first, at most 31 rows read per loan), else `null`. Rows that are not overdue read no reminders. `failed`, `skipped` and `reserved` rows never count. No reminder key, date, outcome, provider reference or error code is returned. The view shows the time as "… ago" from the browser clock (`useNow`, refreshed every minute), with the UTC date and time alongside in a `<time>` element. The row type marks the field optional, so a web build ahead of the Convex functions shows nothing rather than failing.
+`requests:listMine` and `requests:listIncoming` return `lastReminderAt` on every row: for an overdue loan, the `receivedAt` of its `overdueReminders` row with outcome `sent` and the newest reminder date (`reminderDateUtc`), else `null`. The query walks the loan's `by_request_date` range with the newest reminder date first, filters on `sent` and takes the first match, so a sent reminder behind any number of newer unsuccessful rows is still found; it reads at most the loan's own reminder rows, one per UTC day. Rows that are not overdue read no reminders. `failed`, `skipped` and `reserved` rows never count. No reminder key, date, outcome, provider reference or error code is returned. The view shows the time as "… ago" from the browser clock (`useNow`, refreshed every minute), with the UTC date and time alongside in a `<time>` element. The row type marks the field optional, so a web build ahead of the Convex functions shows nothing rather than failing.
 
 ### Admin counts
 
@@ -96,7 +96,7 @@ See [accessibility pass](../accessibility-pass.md). The checks found no failure 
 - No rate limit in the app; see the security note.
 - The listing removal confirmation (owner and admin) still does not move focus; only the two new confirmations do.
 - "… ago" uses the browser clock and is refreshed once a minute; the UTC time next to it is exact.
-- `lastReminderAt` reads at most 31 reminder rows per overdue loan; a loan whose last sent reminder is older than its last 31 reminder days shows none.
+- `lastReminderAt` reads the loan's reminder rows newest first until it reaches a sent one. A loan with many unsuccessful reminder days and no sent reminder reads all of them, one row per day it has been on the overdue list. "Latest" means the newest reminder date, not the newest write-back time.
 - The tree pass checks names from labels and attributes, not the full accessible name algorithm, and stops its Tab walk at the first repeated name. A manual screen reader pass is still not done.
 
 ## Tests and evidence

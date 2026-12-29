@@ -77,9 +77,11 @@ import type schema from "./schema";
  * - listIncoming: requests on tools the caller owns (Incoming requests), newest
  *   first, at most LIMITS.REQUEST_LIST_LIMIT rows.
  * - Both views give each overdue loan lastReminderAt: when the latest reminder
- *   for it was recorded as sent (the receivedAt of its newest overdueReminders
- *   row with outcome "sent"), or null. Failed, skipped and reserved rows are not
- *   reminders. Only overdue rows read reminders, at most REMINDER_ROWS_READ each.
+ *   for it was recorded as sent (the receivedAt of the overdueReminders row with
+ *   outcome "sent" and the newest reminder date), or null. Failed, skipped and
+ *   reserved rows are not reminders, however many newer ones there are. Only
+ *   overdue rows read reminders: each reads its own reminder rows, newest reminder
+ *   date first, up to the first sent one.
  *
  * Generic refusal: a request that is missing, and a request the caller is not a
  * party to (including any admin who is not a party), both give the same
@@ -154,20 +156,21 @@ function newestFirst(a: RequestDoc, b: RequestDoc): number {
   return compare(b.createdAt, a.createdAt) || compare(a._id, b._id);
 }
 
-// Most reminder rows read per overdue loan, newest reminder date first. There is one
-// row per loan and UTC day, so this covers the last month of daily runs.
-const REMINDER_ROWS_READ = 31;
-
-// When the newest reminder recorded as sent was written back, or null. Only "sent"
-// counts: a failed, skipped or still reserved row is not a reminder.
+// When the latest reminder recorded as sent was written back, or null. "Latest" is
+// the newest reminder date (reminderDateUtc), the order of the by_request_date index,
+// not the newest receivedAt. Only "sent" counts: a failed, skipped or still reserved
+// row is not a reminder. The filter runs before first(), so a sent reminder behind
+// any number of newer unsuccessful rows is still found. The scan stays inside this
+// loan's index range, which holds at most one row per UTC reminder day, and stops at
+// the first sent row.
 async function lastReminderSentAt(ctx: ReadCtx, requestId: RequestDoc["_id"]): Promise<number | null> {
-  const rows = await ctx.db
+  const sent = await ctx.db
     .query("overdueReminders")
     .withIndex("by_request_date", (q) => q.eq("requestId", requestId))
     .order("desc")
-    .take(REMINDER_ROWS_READ);
-  const sent = rows.find((row) => row.outcome === "sent");
-  return sent === undefined ? null : sent.receivedAt;
+    .filter((q) => q.eq(q.field("outcome"), "sent"))
+    .first();
+  return sent === null ? null : sent.receivedAt;
 }
 
 // Rows are built from named fields so nothing else (ownerId, toolId, borrowerId)

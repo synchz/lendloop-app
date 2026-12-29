@@ -83,6 +83,33 @@ describe("lastReminderAt on My requests and Incoming requests", () => {
     expect((await mine(w, overdue))?.lastReminderAt).toBe(NOON - 50 * HOUR);
   });
 
+  it("finds an older sent reminder behind more than 31 newer unsuccessful rows, on both views", async () => {
+    const { w, toolId } = await world();
+    // Ended in September, so there is room for one reminder row per day since.
+    const longOverdue = await seedRequest(w, toolId, { status: "approved", startDate: "2026-09-01", endDate: "2026-09-10" });
+    const sentAt = Date.UTC(2026, 8, 11, 9);
+    await reminder(w, longOverdue, "2026-09-11", "sent", sentAt);
+    const unsuccessful = ["failed", "skipped", "reserved"] as const;
+    const newer = 40;
+    for (let day = 1; day <= newer; day += 1) {
+      const date = new Date(Date.UTC(2026, 8, 11 + day, 9));
+      await reminder(w, longOverdue, date.toISOString().slice(0, 10), unsuccessful[day % 3], date.getTime());
+    }
+    const rows = await w.t.run(async (ctx) => ctx.db.query("overdueReminders").collect());
+    expect(rows.filter((row) => row.requestId === longOverdue && row.outcome !== "sent")).toHaveLength(newer);
+    expect(await mine(w, longOverdue)).toMatchObject({ overdue: true, lastReminderAt: sentAt });
+    expect(await incoming(w, longOverdue)).toMatchObject({ overdue: true, lastReminderAt: sentAt });
+  });
+
+  it("orders by reminder date, not by write-back time", async () => {
+    const { w, overdue } = await world();
+    // The older reminder date was written back later; the newer date still wins.
+    await reminder(w, overdue, "2026-12-26", "sent", NOON - HOUR);
+    await reminder(w, overdue, "2026-12-27", "sent", NOON - 27 * HOUR);
+    expect((await mine(w, overdue))?.lastReminderAt).toBe(NOON - 27 * HOUR);
+    expect((await incoming(w, overdue))?.lastReminderAt).toBe(NOON - 27 * HOUR);
+  });
+
   it("is null when every reminder row failed, was skipped or is only reserved", async () => {
     const { w, overdue } = await world();
     await reminder(w, overdue, "2026-12-25", "failed", NOON - 70 * HOUR);
