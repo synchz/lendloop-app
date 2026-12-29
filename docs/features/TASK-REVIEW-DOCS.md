@@ -2,7 +2,7 @@
 
 ## Requirement
 
-Review follow-up, documentation part. Make the public repository easy for a reviewer to skim and to find their way around, and document the security model and the n8n failure path. Documentation only: no application, Convex, workflow export or test code changes.
+Review follow-up, documentation part. Make the public repository easy for a reviewer to skim and to find their way around, and document the security model and the n8n failure path. The first change was documentation only: no application, Convex, workflow export or test code changes. A later review follow-up removed three unused constants from `convex/domain/automationContract.ts` and added an anchor check to `tests/unit/repo-boundary.test.ts` (see Review follow-ups). No workflow export changed.
 
 ## Use cases
 
@@ -69,7 +69,7 @@ Searched: every export in `app/`, `components/`, `features/`, `lib/`, `convex/`,
 
 - **No unused file.** Every source file is imported by at least one other file or is a route file.
 - **No template leftovers.** There is no `public/` folder, no default Next.js page or asset and no placeholder text.
-- **Unused constants, left in place:** `EVENT_ID_MAX` (128), `PROVIDER_REF_MAX` (128) and `ERROR_CODE_MAX` (64) in `convex/domain/automationContract.ts` are exported and used nowhere, not even in tests. The same limits are written as literals in the regular expressions `SAFE_ID` (`convex/domain/events.ts`), `PROVIDER_REF` (`convex/domain/automationContract.ts`) and `SAFE_CODE` (`convex/domain/dispatch.ts`). Removing them, or using them in those patterns, is a change to `convex/`, which this documentation-only task does not make.
+- **Unused constants, left in place:** `EVENT_ID_MAX` (128), `PROVIDER_REF_MAX` (128) and `ERROR_CODE_MAX` (64) in `convex/domain/automationContract.ts` are exported and used nowhere, not even in tests. The same limits are written as literals in the regular expressions `SAFE_ID` (`convex/domain/events.ts`), `PROVIDER_REF` (`convex/domain/automationContract.ts`) and `SAFE_CODE` (`convex/domain/dispatch.ts`). A review follow-up removes them (see Follow-ups).
 - **Small duplicate helpers, left in place:** a private `compare` function in `convex/publicTools.ts`, `convex/tools.ts` and `convex/requests.ts`, and a private `readCtx` cast in `convex/tools.ts`, `convex/requests.ts` and `convex/admin.ts`. Each is a few lines and private to its module; merging them is a `convex/` change.
 - **Exported but used only in their own file:** 51 names, mostly types, plus a few constants, validators and script functions (for example the row types in `convex/admin.ts` and `DispatchSummary` in `convex/automation.ts`). They are used, so they are not dead code.
 
@@ -99,6 +99,15 @@ Test counts measured on `aaafc2f` with `npx vitest run` and a count of the test 
 
 ## Follow-ups
 
-- Remove `EVENT_ID_MAX`, `PROVIDER_REF_MAX` and `ERROR_CODE_MAX`, or use them in the patterns that hard-code the same limits.
+- Done in a review follow-up: `EVENT_ID_MAX`, `PROVIDER_REF_MAX` and `ERROR_CODE_MAX` are removed.
 - When the admin "Delivery failures" section exists, update the last step of the diagram in `n8n/README.md` and the README known limit.
-- Consider adding the anchor check to the link test in `tests/unit/repo-boundary.test.ts`, which checks only that the target file exists.
+- Done in a review follow-up: the link test in `tests/unit/repo-boundary.test.ts` now also checks that each `#anchor` in a relative link matches a heading in the target file.
+
+## Review follow-ups
+
+After review of `57bc4d9`:
+
+- The stale statement that later commits changed documentation only is corrected in `docs/setup.md`, `docs/verification.md` and `docs/production-note.md`: commits after `bc01eb2` include code changes, among them `c0dbcec` and `cf89f3e`.
+- In the failure path diagram, the admin query `admin:listDeliveryFailures` is drawn to its own participant, a Convex query, not to the HTTP actions.
+- The threat model now says that the uniform `TOOL_NOT_FOUND` applies when a listing is edited or removed, and that a borrow request for a removed listing gives `TOOL_REMOVED`. It also names `admin:isAdmin` as the query any signed-in user may call to check their own role.
+- The three unused constants are removed, and the link test checks anchors.
