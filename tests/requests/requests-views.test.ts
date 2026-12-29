@@ -27,7 +27,7 @@ import {
 beforeEach(freezeClock);
 afterEach(restoreClock);
 
-const MY_FIELDS = ["category", "endDate", "id", "overdue", "startDate", "status", "toolName"];
+const MY_FIELDS = ["category", "endDate", "id", "lastReminderAt", "overdue", "startDate", "status", "toolName"];
 const INCOMING_FIELDS = [...MY_FIELDS, "borrowerRef"].sort();
 
 async function world() {
@@ -79,6 +79,7 @@ describe("REQ-018-AC1/AC2: My requests", () => {
       endDate: "2027-01-12",
       status: "pending",
       overdue: false,
+      lastReminderAt: null,
     });
   });
 
@@ -174,6 +175,7 @@ describe("REQ-019-AC1/AC2: Incoming requests", () => {
       endDate: "2027-01-12",
       status: "pending",
       overdue: false,
+      lastReminderAt: null,
     });
   });
 

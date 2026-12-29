@@ -115,6 +115,10 @@ test.describe("admin, through the real UI", () => {
         await owner.page
           .getByRole("button", { name: `Decline request for ${tool} from ${range.start} to ${range.end}`, exact: true })
           .click();
+        await owner.page
+          .getByRole("group", { name: `Confirm decline of request for ${tool} from ${range.start} to ${range.end}` })
+          .getByRole("button", { name: "Confirm decline" })
+          .click();
         await expect(statusWith(owner.page, "Request declined.")).toBeVisible();
 
         const page = admin.page;

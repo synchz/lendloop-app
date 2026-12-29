@@ -1,8 +1,10 @@
 import Link from "next/link";
 
-import { ReturnLoanButton } from "@/features/loans/return-loan-button";
+import { RetryButton } from "@/components/retry-button";
+import { ReturnAction } from "@/features/loans/return-action";
 
 import { RequestSummary } from "./request-summary";
+import type { PendingConfirm } from "./use-action-runner";
 
 export type MyRequestRow = {
   id: string;
@@ -12,6 +14,8 @@ export type MyRequestRow = {
   endDate: string;
   status: string;
   overdue: boolean;
+  /** Overdue loans only: when the latest reminder was recorded as sent (epoch ms), else null. */
+  lastReminderAt?: number | null;
 };
 
 export type MyRequestsState =
@@ -22,7 +26,11 @@ export type MyRequestsState =
   | { kind: "ready"; requests: readonly MyRequestRow[] };
 
 export type MyRequestsActions = {
+  /** Sends the return; called from the confirmation step. */
   markReturned: (id: string) => Promise<void>;
+  /** Opens the confirmation step for a return. */
+  askConfirm: (id: string, action: "return") => void;
+  cancelConfirm: () => void;
 };
 
 export type MyRequestsViewProps = {
@@ -34,13 +42,18 @@ export type MyRequestsViewProps = {
   status: string | null;
   /** The server's answer to the last action when it refused, or null. */
   error: string | null;
+  /** The return waiting for the borrower to confirm it, or null. */
+  confirm?: PendingConfirm | null;
+  /** The clock for "Reminder recorded … ago" (epoch ms). Without it only the UTC time is shown. */
+  now?: number;
 };
 
 /*
  * Presentation only. The borrower sees their own requests: tool, dates and
  * status. "Mark returned" is offered for an approved loan; the server checks
  * that the caller is the borrower or the owner and that the loan is approved,
- * and a refusal is shown as the server's answer.
+ * and a refusal is shown as the server's answer. Marking a loan returned is
+ * final, so it first asks for confirmation in place of the button.
  */
 export function MyRequestsView(props: MyRequestsViewProps) {
   const { state, status } = props;
@@ -69,13 +82,25 @@ function Body(props: MyRequestsViewProps) {
         </p>
       );
     case "error":
-      return <p role="alert">Could not load your requests. Please try again later.</p>;
+      return (
+        <>
+          <p role="alert">Could not load your requests. Please try again later.</p>
+          <RetryButton />
+        </>
+      );
     case "ready":
       return <Ready {...props} requests={state.requests} />;
   }
 }
 
-function Ready({ requests, actions, busyId, error }: MyRequestsViewProps & { requests: readonly MyRequestRow[] }) {
+function Ready({
+  requests,
+  actions,
+  busyId,
+  error,
+  confirm = null,
+  now,
+}: MyRequestsViewProps & { requests: readonly MyRequestRow[] }) {
   const errorNote = error === null ? null : <p role="alert">{error}</p>;
   if (requests.length === 0) {
     return (
@@ -103,17 +128,20 @@ function Ready({ requests, actions, busyId, error }: MyRequestsViewProps & { req
               endDate={request.endDate}
               status={request.status}
               overdue={request.overdue}
+              lastReminderAt={request.lastReminderAt}
+              now={now}
             />
             {request.status === "approved" ? (
-              <div className="card-actions">
-                <ReturnLoanButton
-                  toolName={request.toolName}
-                  startDate={request.startDate}
-                  endDate={request.endDate}
-                  busy={busyId !== null}
-                  onReturn={() => void actions.markReturned(request.id)}
-                />
-              </div>
+              <ReturnAction
+                toolName={request.toolName}
+                startDate={request.startDate}
+                endDate={request.endDate}
+                busy={busyId !== null}
+                confirming={confirm?.id === request.id && confirm.action === "return"}
+                onAsk={() => actions.askConfirm(request.id, "return")}
+                onConfirm={() => void actions.markReturned(request.id)}
+                onCancel={actions.cancelConfirm}
+              />
             ) : null}
           </li>
         ))}

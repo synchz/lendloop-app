@@ -1,8 +1,12 @@
 import Link from "next/link";
+import { useId } from "react";
 
-import { ReturnLoanButton } from "@/features/loans/return-loan-button";
+import { ConfirmGroup } from "@/components/confirm-group";
+import { RetryButton } from "@/components/retry-button";
+import { ReturnAction } from "@/features/loans/return-action";
 
 import { RequestSummary } from "./request-summary";
+import type { PendingConfirm } from "./use-action-runner";
 
 export type IncomingRequestRow = {
   id: string;
@@ -12,6 +16,8 @@ export type IncomingRequestRow = {
   endDate: string;
   status: string;
   overdue: boolean;
+  /** Overdue loans only: when the latest reminder was recorded as sent (epoch ms), else null. */
+  lastReminderAt?: number | null;
   /** A short label such as "Neighbour 0A1B2C3". Never contact data or an id. */
   borrowerRef: string;
 };
@@ -25,8 +31,13 @@ export type IncomingRequestsState =
 
 export type IncomingRequestsActions = {
   approve: (id: string) => Promise<void>;
+  /** Sends the decline; called from the confirmation step. */
   decline: (id: string) => Promise<void>;
+  /** Sends the return; called from the confirmation step. */
   markReturned: (id: string) => Promise<void>;
+  /** Opens the confirmation step for a decline or a return. */
+  askConfirm: (id: string, action: PendingConfirm["action"]) => void;
+  cancelConfirm: () => void;
 };
 
 export type IncomingRequestsViewProps = {
@@ -38,6 +49,10 @@ export type IncomingRequestsViewProps = {
   status: string | null;
   /** The server's answer to the last action when it refused, or null. */
   error: string | null;
+  /** The decline or return waiting for the owner to confirm it, or null. */
+  confirm?: PendingConfirm | null;
+  /** The clock for "Reminder recorded … ago" (epoch ms). Without it only the UTC time is shown. */
+  now?: number;
 };
 
 /*
@@ -46,7 +61,8 @@ export type IncomingRequestsViewProps = {
  * only for a pending request, and Mark returned only for an approved loan. This
  * mirrors what the server will accept; it is not authorization. Convex checks
  * ownership and the transition on every call, rechecks overlap when approving,
- * and a refusal is shown as the server's answer.
+ * and a refusal is shown as the server's answer. Decline and Mark returned are
+ * final, so each first asks for confirmation in place of its buttons.
  */
 export function IncomingRequestsView(props: IncomingRequestsViewProps) {
   const { state, status } = props;
@@ -75,7 +91,12 @@ function Body(props: IncomingRequestsViewProps) {
         </p>
       );
     case "error":
-      return <p role="alert">Could not load incoming requests. Please try again later.</p>;
+      return (
+        <>
+          <p role="alert">Could not load incoming requests. Please try again later.</p>
+          <RetryButton />
+        </>
+      );
     case "ready":
       return <Ready {...props} requests={state.requests} />;
   }
@@ -86,13 +107,18 @@ function Ready({
   actions,
   busyId,
   error,
+  confirm = null,
+  now,
 }: IncomingRequestsViewProps & { requests: readonly IncomingRequestRow[] }) {
   const errorNote = error === null ? null : <p role="alert">{error}</p>;
   if (requests.length === 0) {
     return (
       <>
         {errorNote}
-        <p role="status">No one has asked to borrow your tools yet.</p>
+        <p role="status">
+          No one has asked to borrow your tools yet. Requests appear here once a neighbour asks for a tool you
+          list on <Link href="/my-listings">My listings</Link>.
+        </p>
       </>
     );
   }
@@ -115,45 +141,95 @@ function Ready({
                 endDate={request.endDate}
                 status={request.status}
                 overdue={request.overdue}
+                lastReminderAt={request.lastReminderAt}
+                now={now}
                 borrowerRef={request.borrowerRef}
               />
               {request.status === "pending" ? (
-                <div className="card-actions">
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    aria-label={`Approve request for ${label}`}
-                    disabled={busy}
-                    onClick={() => void actions.approve(request.id)}
-                  >
-                    Approve
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    aria-label={`Decline request for ${label}`}
-                    disabled={busy}
-                    onClick={() => void actions.decline(request.id)}
-                  >
-                    Decline
-                  </button>
-                </div>
+                <DecisionActions
+                  request={request}
+                  label={label}
+                  busy={busy}
+                  confirming={confirm?.id === request.id && confirm.action === "decline"}
+                  actions={actions}
+                />
               ) : null}
               {request.status === "approved" ? (
-                <div className="card-actions">
-                  <ReturnLoanButton
-                    toolName={request.toolName}
-                    startDate={request.startDate}
-                    endDate={request.endDate}
-                    busy={busy}
-                    onReturn={() => void actions.markReturned(request.id)}
-                  />
-                </div>
+                <ReturnAction
+                  toolName={request.toolName}
+                  startDate={request.startDate}
+                  endDate={request.endDate}
+                  busy={busy}
+                  confirming={confirm?.id === request.id && confirm.action === "return"}
+                  onAsk={() => actions.askConfirm(request.id, "return")}
+                  onConfirm={() => void actions.markReturned(request.id)}
+                  onCancel={actions.cancelConfirm}
+                />
               ) : null}
             </li>
           );
         })}
       </ul>
     </>
+  );
+}
+
+/*
+ * Approve and Decline for one pending request. Declining is final, so Decline
+ * first opens a confirmation in place of both buttons. The Decline button's
+ * element id comes from useId, so no request id reaches the page.
+ */
+function DecisionActions({
+  request,
+  label,
+  busy,
+  confirming,
+  actions,
+}: {
+  request: IncomingRequestRow;
+  label: string;
+  busy: boolean;
+  confirming: boolean;
+  actions: IncomingRequestsActions;
+}) {
+  const declineId = useId();
+  if (confirming) {
+    return (
+      <ConfirmGroup
+        label={`Confirm decline of request for ${label}`}
+        confirmText="Confirm decline"
+        confirmClassName="btn btn-danger"
+        busy={busy}
+        onConfirm={() => void actions.decline(request.id)}
+        onCancel={actions.cancelConfirm}
+        returnFocusId={declineId}
+      >
+        Decline the request for &ldquo;{request.toolName}&rdquo; from {request.startDate} to {request.endDate}? This
+        is final: a declined request can&apos;t be approved later.
+      </ConfirmGroup>
+    );
+  }
+  return (
+    <div className="card-actions">
+      <button
+        type="button"
+        className="btn btn-primary"
+        aria-label={`Approve request for ${label}`}
+        disabled={busy}
+        onClick={() => void actions.approve(request.id)}
+      >
+        Approve
+      </button>
+      <button
+        type="button"
+        id={declineId}
+        className="btn btn-secondary"
+        aria-label={`Decline request for ${label}`}
+        disabled={busy}
+        onClick={() => actions.askConfirm(request.id, "decline")}
+      >
+        Decline
+      </button>
+    </div>
   );
 }

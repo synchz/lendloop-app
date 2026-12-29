@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 
-import { TOOL_CATEGORIES, TOOL_CONDITIONS } from "@/convex/domain/catalog";
+import { LIMITS, TOOL_CATEGORIES, TOOL_CONDITIONS } from "@/convex/domain/catalog";
 
 import { labelFor } from "./messages";
 
@@ -37,7 +37,10 @@ type Props = {
 /*
  * Labelled inputs for name, category, condition and short description. Length
  * and text rules are checked by the server, which is the only authority; the
- * form just shows its answer, linked to the fields it concerns.
+ * form just shows its answer, linked to the fields it concerns. maxLength repeats
+ * the server's limits as a hint only. The browser counts UTF-16 code units and the
+ * server counts code points after trimming, so for a few characters (emoji, for
+ * example) the hint stops typing a little earlier than the server would.
  */
 export function ListingForm({ idPrefix, mode, initial, busy, error, onSubmit, onCancel }: Props) {
   const [values, setValues] = useState<ListingValues>(initial);
@@ -68,6 +71,7 @@ export function ListingForm({ idPrefix, mode, initial, busy, error, onSubmit, on
           name="name"
           type="text"
           required
+          maxLength={LIMITS.TOOL_NAME_MAX}
           value={values.name}
           onChange={(event) => set("name", event.target.value)}
           aria-describedby={describedBy}
@@ -109,6 +113,7 @@ export function ListingForm({ idPrefix, mode, initial, busy, error, onSubmit, on
           id={`${idPrefix}-description`}
           name="description"
           rows={3}
+          maxLength={LIMITS.TOOL_DESCRIPTION_MAX}
           value={values.description}
           onChange={(event) => set("description", event.target.value)}
           aria-describedby={describedBy}

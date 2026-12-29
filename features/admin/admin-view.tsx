@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { RetryButton } from "@/components/retry-button";
 import { statusBadgeClass, statusLabel } from "@/features/requests/messages";
 import { labelFor } from "@/features/tools/messages";
 
@@ -73,6 +74,11 @@ export type AdminViewProps = {
 /** How many rows each admin list holds at most. It mirrors ADMIN_LIST_LIMIT on the server. */
 export const ADMIN_LIST_SHOWN = 200;
 
+/** "1 listing shown." or "3 listings shown.": a count with the singular or plural noun. */
+export function shownCount(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many} shown.`;
+}
+
 // Shown when the server says a list was cut short. There is no paging yet, so say so.
 const LIMITED_NOTE = `Only the most recent entries are shown. This list stops at ${ADMIN_LIST_SHOWN} entries, and older ones are not shown here.`;
 
@@ -110,7 +116,12 @@ function Body(props: AdminViewProps) {
         </p>
       );
     case "error":
-      return <p role="alert">Could not load the admin tools. Please try again later.</p>;
+      return (
+        <>
+          <p role="alert">Could not load the admin tools. Please try again later.</p>
+          <RetryButton />
+        </>
+      );
     case "not-authorized":
       return <p role="alert">You are not allowed to use the admin tools.</p>;
     case "setup-required":
@@ -153,6 +164,8 @@ function Listings({
     <section className="admin-section" aria-labelledby="admin-listings-heading">
       <h2 id="admin-listings-heading">Listings</h2>
       {listings.truncated ? <p>{LIMITED_NOTE}</p> : null}
+      {/* Plain text, not a status region: a live refresh must not announce it again. */}
+      {listings.rows.length === 0 ? null : <p>{shownCount(listings.rows.length, "listing", "listings")}</p>}
       {listings.rows.length === 0 ? (
         <p role="status">There are no active listings.</p>
       ) : (
@@ -214,7 +227,7 @@ function Loans({ loans }: { loans: AdminList<AdminLoanRow> }) {
       ) : (
         <>
           {/* Plain text, not a status region: a live refresh must not announce it again. */}
-          <p>{`${count} ${count === 1 ? "loan" : "loans"} shown.`}</p>
+          <p>{shownCount(count, "loan", "loans")}</p>
           <ul aria-labelledby="admin-loans-heading">
             {loans.rows.map((loan) => (
               <li key={loan.id} className="request-card">
@@ -247,6 +260,8 @@ function Lenders({
     <section className="admin-section" aria-labelledby="admin-lenders-heading">
       <h2 id="admin-lenders-heading">Trusted lenders</h2>
       {lenders.truncated ? <p>{LIMITED_NOTE}</p> : null}
+      {/* Plain text, not a status region: a live refresh must not announce it again. */}
+      {lenders.rows.length === 0 ? null : <p>{shownCount(lenders.rows.length, "lender", "lenders")}</p>}
       {lenders.rows.length === 0 ? (
         <p role="status">There are no lenders yet.</p>
       ) : (

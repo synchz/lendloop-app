@@ -20,6 +20,7 @@ This note separates what the take-home delivers today from what would be needed 
 - Run n8n on its own host, behind a reverse proxy that terminates TLS, with the editor not exposed to the internet (VPN or allowlist) and only `/webhook/lendloop/v1/events` reachable from Convex. `N8N_WEBHOOK_URL` and `LENDLOOP_CONVEX_SITE_URL` must be `https`; the code already refuses plain `http` for non-loopback hosts.
 - n8n needs `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` for its Code nodes, which exposes the whole environment to every Code node. Dedicate the instance to LendLoop and give it only the variables it needs, or move signing out of Code nodes.
 - Remove `N8N_SECURE_COOKIE=false` and host networking from the reviewer Compose file; do not reuse that file.
+- The web app already sends a Content Security Policy and the other browser security headers (see [security headers](security-and-data-minimization.md#security-headers)). Before production, send `Strict-Transport-Security` from the TLS proxy, and replace `'unsafe-inline'` in `script-src` with a per-request nonce.
 
 ### Secrets and rotation
 
@@ -51,7 +52,7 @@ This note separates what the take-home delivers today from what would be needed 
 ### Abuse controls and rate limits
 
 - Today's limits: 10 pending requests per borrower, no overlapping pending requests per tool, 16384 byte inbound bodies, 200 row lists. There is no rate limit on sign-in, listing creation or request creation.
-- Add per-user rate limits on mutations, a cap on listings per user, rate limiting and an allowlist at the proxy in front of the signed endpoints, and automated sign-up protection (Clerk).
+- Add per-user rate limits on mutations, a cap on listings per user, rate limiting and an allowlist at the proxy in front of the signed endpoints, and automated sign-up protection (Clerk). Inside Convex, the signed endpoints rely on the replay window, receipts and the body limit instead; why a rate limit is not added there is in [Replay window, idempotency and rate limiting](security-and-data-minimization.md#replay-window-idempotency-and-rate-limiting).
 - Add paging to the 200 row lists, and a way to reach a lender beyond the newest 200 in the admin page.
 
 ### Audit trail and admin recovery

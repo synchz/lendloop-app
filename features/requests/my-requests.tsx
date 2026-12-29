@@ -9,8 +9,13 @@ import { resolveConvexUrl } from "@/lib/convex-config";
 import { MyRequestsView, type MyRequestsActions, type MyRequestsState } from "./my-requests-view";
 import { listMyRequestsRef } from "./references";
 import { useActionRunner } from "./use-action-runner";
+import { useNow } from "./use-now";
 
-const noActions: MyRequestsActions = { markReturned: async () => undefined };
+const noActions: MyRequestsActions = {
+  markReturned: async () => undefined,
+  askConfirm: () => undefined,
+  cancelConfirm: () => undefined,
+};
 
 function UnavailableView({ kind }: { kind: "unavailable" | "error" }) {
   return <MyRequestsView state={{ kind }} actions={noActions} busyId={null} status={null} error={null} />;
@@ -37,7 +42,8 @@ function LiveMyRequests() {
   const gate = useSessionGate();
   const requests = useQuery(listMyRequestsRef, gate === "ready" ? {} : "skip");
   const markReturned = useMutation(markReturnedRef);
-  const { busyId, status, error, run } = useActionRunner();
+  const { busyId, status, error, run, confirm, askConfirm, cancelConfirm } = useActionRunner();
+  const now = useNow();
 
   const actions: MyRequestsActions = {
     markReturned: (id) =>
@@ -45,6 +51,8 @@ function LiveMyRequests() {
         const result = await markReturned({ requestId: id });
         return result.alreadyReturned ? "That loan was already marked as returned." : "Marked as returned.";
       }),
+    askConfirm,
+    cancelConfirm,
   };
 
   let state: MyRequestsState;
@@ -53,5 +61,15 @@ function LiveMyRequests() {
   else if (gate === "loading" || requests === undefined) state = { kind: "loading" };
   else state = { kind: "ready", requests };
 
-  return <MyRequestsView state={state} actions={actions} busyId={busyId} status={status} error={error} />;
+  return (
+    <MyRequestsView
+      state={state}
+      actions={actions}
+      busyId={busyId}
+      status={status}
+      error={error}
+      confirm={confirm}
+      now={now}
+    />
+  );
 }

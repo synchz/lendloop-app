@@ -6,8 +6,10 @@ import { useState } from "react";
 
 import { describeRequestError } from "@/features/requests/messages";
 import { createRequestRef } from "@/features/requests/references";
+import { useNow } from "@/features/requests/use-now";
 import { AuthedConvex, ErrorBoundary, useSessionGate } from "@/features/tools/connection";
 import { errorCodeOf } from "@/features/tools/messages";
+import { todayUtc } from "@/convex/domain/dates";
 import { resolveConvexUrl } from "@/lib/convex-config";
 
 import { RequestFormView, type RequestFormState, type RequestFormValues } from "./request-form-view";
@@ -50,6 +52,7 @@ function LiveRequestForm({ toolId }: { toolId: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
+  const today = todayUtc(useNow());
 
   // Only the tool and the form's two dates are sent. The server derives the
   // borrower, the owner, the status and every time.
@@ -82,5 +85,5 @@ function LiveRequestForm({ toolId }: { toolId: string }) {
         : { kind: "ready", tool: { name: tool.name, category: tool.category } };
   }
 
-  return <RequestFormView state={state} busy={busy} error={error} sent={sent} onSubmit={submit} />;
+  return <RequestFormView state={state} busy={busy} error={error} sent={sent} onSubmit={submit} today={today} />;
 }
