@@ -3,8 +3,13 @@ import { resolve } from "node:path";
 
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 
+import type {
+  AdminDeliveryFailure,
+  AdminDeliveryFailures,
+  AdminWorkflowFailure,
+} from "../../convex/admin";
 import { AdminView, type AdminViewProps } from "../../features/admin/admin-view";
 import {
   DeliveryFailuresView,
@@ -251,5 +256,26 @@ describe("the admin page places the section after the other lists", () => {
   it("the page mounts the section, and so its query, only for a ready admin view", () => {
     const source = readFileSync(resolve(root, "features/admin/admin-page.tsx"), "utf8");
     expect(source).toMatch(/deliveryFailures=\{state\.kind === "ready" \? <DeliveryFailuresSection \/> : null\}/);
+  });
+});
+
+/*
+ * The view keeps its own copy of the response types, so the web bundle does not
+ * depend on server code. These checks run in `npm run typecheck` (expectTypeOf does
+ * nothing at run time): what the server returns must fit the view's types, and the
+ * rows must have the same fields, so a field added or removed on either side fails
+ * the typecheck instead of drifting silently.
+ */
+describe("the view's types match admin:listDeliveryFailures", () => {
+  it("accepts what the server returns", () => {
+    expectTypeOf<AdminDeliveryFailures>().toExtend<DeliveryFailures>();
+    expectTypeOf<AdminDeliveryFailure>().toExtend<ExhaustedEventRow>();
+    expectTypeOf<AdminWorkflowFailure>().toExtend<WorkflowFailureRow>();
+  });
+
+  it("has the same row fields as the server", () => {
+    expectTypeOf<keyof ExhaustedEventRow>().toEqualTypeOf<keyof AdminDeliveryFailure>();
+    expectTypeOf<keyof WorkflowFailureRow>().toEqualTypeOf<keyof AdminWorkflowFailure>();
+    expectTypeOf<keyof DeliveryFailures>().toEqualTypeOf<keyof AdminDeliveryFailures>();
   });
 });
