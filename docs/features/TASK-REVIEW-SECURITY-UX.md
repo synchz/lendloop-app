@@ -115,6 +115,20 @@ Commit `7532f9d` (base `57bc4d9`).
 
 New tests: `tests/unit/security-headers.test.ts` (key decoding, Convex origins, every directive, `next.config.ts`), `tests/requests/requests-reminders.test.ts` (Convex: only `sent` counts, newest wins, not overdue gives `null`, no extra fields, read only), `tests/unit/review-security-ux-views.test.ts` (confirmations, no ids in the page, reminder text, `timeAgo` boundaries, admin counts, Try again, empty states, form limits), `tests/e2e/security-headers.spec.ts` (headers on every route and no CSP violation in the browser), and the two tree pass specs. The two-user and admin Clerk journeys now go through the confirmations, and the two-user journey checks focus on open and on Cancel.
 
+After the CSP fix (`4478e50`, recorded on `72d6104`, which adds only a documentation change on top):
+
+| Check | Result |
+| --- | --- |
+| `npm run lint` | exit 0 |
+| `npm run typecheck` | exit 0 |
+| `npx vitest run` | exit 0, 5,905 tests in 134 files (one more: the `connect-src` port test) |
+| `npm run build` | exit 0 |
+| `npm run test:e2e` | exit 0, 58 passed |
+| `npm run test:a11y` | exit 0, 33 passed |
+| `npm run test:e2e:clerk` | exit 0, 31 passed in one run (one more: the sign-in under the policy reports no CSP message) |
+
+A browser probe of `/sign-in` on a production build in Clerk mode, typing the test user's email up to the password step three times, recorded no CSP message after the fix. Some requests in that probe end as `net::ERR_ABORTED`: Clerk's own script cancels the probe fetches on the other ports once the 443 fetch has answered, and requests in flight are cancelled when the probe leaves the page. They are not CSP or network failures: the same ports answer from the test host, and no CSP message names them.
+
 Baselines changed on purpose: two view tests that said an error state has no button now allow exactly the Try again button, and the row shape tests of the two request lists include `lastReminderAt`.
 
 Headers recorded locally with `curl -I` on a keyless build, on `/`, `/sign-in`, `/tools`, `/admin`, a missing `/_next/static` file and `/favicon.ico`: all five headers on every answer, including the 307 redirects and the 404s. With a Clerk development instance and a local Convex deployment, `/sign-in` carried the same policy with the instance's Frontend API host in `script-src` and `connect-src`, and `http://127.0.0.1:3210` and `ws://127.0.0.1:3210` in `connect-src`. No CSP violation was reported on any signed-out or signed-in page in the tree pass. The tree pass looks at app pages only after sign-in, so it missed that the first policy blocked Clerk's checks on four ports during the sign-in itself (see Security headers above); this was fixed in a follow-up commit, and a Clerk journey now signs in and fails on any CSP message from the sign-in form to the dashboard.
