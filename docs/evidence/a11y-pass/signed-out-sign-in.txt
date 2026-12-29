@@ -1,0 +1,27 @@
+Page: Sign-in page (/sign-in)
+Final URL path: /sign-in
+
+Checks:
+  [pass] form controls have an accessible name: 0 controls, 0 without a name
+  [pass] one h1 and no skipped heading level: outline h1 "Sign in"
+  [pass] landmarks exist: main 1, banner 0, navigation 0, contentinfo 0
+  [pass] images have alt: 0 images, 0 without alt
+  [pass] buttons and links have a name: 2 buttons and links, 0 without a name
+  [pass] first Tab reaches the skip link: first focus: Skip to main content
+  [pass] focus is visible: 2 elements reached, 0 without a focus indicator
+  [pass] no Content Security Policy violation: none reported
+
+Tab order (first presses):
+  1. Skip to main content
+  2. Back to home
+
+Accessibility tree (page.ariaSnapshot of <body>):
+- link "Skip to main content":
+  - /url: "#main-content"
+- main:
+  - heading "Sign in" [level=1]
+  - alert: Sign-in is not available right now. Please try again later.
+  - paragraph:
+    - link "Back to home":
+      - /url: /
+- alert

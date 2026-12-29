@@ -1,0 +1,57 @@
+Page: /tools/<id>/request (ordinary user)
+Final URL path: /tools/<id>/request
+
+Checks:
+  [pass] form controls have an accessible name: 2 controls, 0 without a name
+  [pass] one h1 and no skipped heading level: outline h1 "Request to borrow"
+  [pass] landmarks exist: main 1, banner 1, navigation 1, contentinfo 0
+  [pass] images have alt: 1 images, 0 without alt
+  [pass] buttons and links have a name: 9 buttons and links, 0 without a name
+  [pass] first Tab reaches the skip link: first focus: Skip to main content
+  [pass] focus is visible: 9 elements reached, 0 without a focus indicator
+  [pass] no Content Security Policy violation: none reported
+
+Tab order (first presses):
+  1. Skip to main content
+  2. LendLoop
+  3. Dashboard
+  4. Browse tools
+  5. My listings
+  6. My requests
+  7. Incoming requests
+  8. Open user menu
+  9. Start date
+
+Accessibility tree (page.ariaSnapshot of <body>):
+- link "Skip to main content":
+  - /url: "#main-content"
+- banner:
+  - link "LendLoop":
+    - /url: /dashboard
+  - navigation "Primary":
+    - link "Dashboard":
+      - /url: /dashboard
+    - link "Browse tools":
+      - /url: /tools
+    - link "My listings":
+      - /url: /my-listings
+    - link "My requests":
+      - /url: /my-requests
+    - link "Incoming requests":
+      - /url: /incoming-requests
+  - button "Open user menu":
+    - img "'s logo"
+- main:
+  - region "Request to borrow":
+    - heading "Request to borrow" [level=1]
+    - strong: E2E Tree pass my8k1ja5
+    - text: "Category: Tools"
+    - status
+    - form "Request to borrow":
+      - paragraph: "Dates are UTC calendar dates and include both the first and the last day. A loan can last up to 14 days and must start within 90 days. Sending a request does not reserve the tool: the owner decides, and approval is checked again at that time."
+      - text: Start date
+      - textbox "Start date" [required]
+      - text: End date
+      - textbox "End date" [required]
+      - button "Send request"
+- alert

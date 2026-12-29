@@ -1,0 +1,64 @@
+Page: /tools (ordinary user)
+Final URL path: /tools
+
+Checks:
+  [pass] form controls have an accessible name: 1 controls, 0 without a name
+  [pass] one h1 and no skipped heading level: outline h1 "Browse tools"
+  [pass] landmarks exist: main 1, banner 1, navigation 1, contentinfo 0
+  [pass] images have alt: 1 images, 0 without alt
+  [pass] buttons and links have a name: 9 buttons and links, 0 without a name
+  [pass] first Tab reaches the skip link: first focus: Skip to main content
+  [pass] focus is visible: 9 elements reached, 0 without a focus indicator
+  [pass] no Content Security Policy violation: none reported
+
+Tab order (first presses):
+  1. Skip to main content
+  2. LendLoop
+  3. Dashboard
+  4. Browse tools
+  5. My listings
+  6. My requests
+  7. Incoming requests
+  8. Open user menu
+  9. Category
+
+Accessibility tree (page.ariaSnapshot of <body>):
+- link "Skip to main content":
+  - /url: "#main-content"
+- banner:
+  - link "LendLoop":
+    - /url: /dashboard
+  - navigation "Primary":
+    - link "Dashboard":
+      - /url: /dashboard
+    - link "Browse tools":
+      - /url: /tools
+    - link "My listings":
+      - /url: /my-listings
+    - link "My requests":
+      - /url: /my-requests
+    - link "Incoming requests":
+      - /url: /incoming-requests
+  - button "Open user menu":
+    - img "'s logo"
+- main:
+  - region "Browse tools":
+    - heading "Browse tools" [level=1]
+    - paragraph: Availability is for today only and does not reserve a tool for a future date.
+    - text: Category
+    - combobox "Category":
+      - option "All categories" [selected]
+      - option "Tools"
+      - option "Electronics"
+      - option "Kitchen"
+      - option "Garden"
+      - option "Sports"
+      - option "Outdoor"
+      - option "Home"
+      - option "Other"
+    - status:
+      - text: No tools are listed yet. Check back soon, or share one of yours from
+      - link "My listings":
+        - /url: /my-listings
+      - text: .
+- alert
